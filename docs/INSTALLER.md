@@ -19,7 +19,8 @@ live in `odd/tasks/install-wizard.md`.
    fixed route allowlist, CSP `default-src 'self'`, no external resources):
    - **Check** — per-platform prerequisites (virtualization, WSL2 with the
      documented DISM procedure, Docker Desktop/Engine via `docker info`,
-     existing aegis install as non-blocking info). Missing things show a
+     on WSL2/Linux the LUKS volume tools `sudo`, `cryptsetup`, `losetup`
+     and `mkfs.ext4` as blockers, existing aegis install as non-blocking info). Missing things show a
      human hint; under WSL2 virtualization is auto-satisfied.
    - **Review** — a sectioned plan (download → verify → install → the
      workstation handoff) naming what each step needs; telemetry opt-in
