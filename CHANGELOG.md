@@ -2,6 +2,13 @@
 
 All notable changes to the Aegis CLI are documented here.
 
+## [0.7.0](https://github.com/vangen-group/aegis-cli/compare/v0.6.31...v0.7.0) (2026-12-09)
+
+
+### Features
+
+* **cli:** ship aegis-core.js, the TypeScript side of the launcher ([#71](https://github.com/vangen-group/aegis-cli/issues/71)) ([c6174e5](https://github.com/vangen-group/aegis-cli/commit/c6174e547faa9334324dea0fce53e008569fca3e))
+
 ## [0.6.30](https://github.com/vangen-group/aegis-cli/compare/v0.6.29...v0.6.30) (2026-12-09)
 
 
