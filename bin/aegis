@@ -10062,10 +10062,39 @@ main() {
         help|-h|--help) cmd_help ;;
         *)
             err "unknown command: $sub"
+            local _guess
+            _guess="$(suggest_command "$sub")"
+            [[ -n "$_guess" ]] && err "did you mean: aegis ${_guess}?"
             cmd_help
             exit 2
             ;;
     esac
+}
+
+# The closest top-level command to a mistyped one, or nothing. A typo that
+# starts with a real command ("envarioment" -> env) wins; otherwise the
+# smallest edit distance, at most 2 ("stauts" -> status).
+suggest_command() {
+    local typo="$1"
+    [[ ${#typo} -ge 3 ]] || return 0
+    printf '%s\n' up shell herdr sandbox promote license account volume image env add remove \
+        connect disconnect stop down status install update secret ssh vault profile telemetry \
+        version backup restore export import build help |
+    awk -v t="$typo" '
+        function dist(a, b,   i, j, la, lb, d, c, x, y, z) {
+            la = length(a); lb = length(b)
+            for (i = 0; i <= la; i++) d[i, 0] = i
+            for (j = 0; j <= lb; j++) d[0, j] = j
+            for (i = 1; i <= la; i++) for (j = 1; j <= lb; j++) {
+                c = (substr(a, i, 1) == substr(b, j, 1)) ? 0 : 1
+                x = d[i-1, j] + 1; y = d[i, j-1] + 1; z = d[i-1, j-1] + c
+                d[i, j] = (x < y ? (x < z ? x : z) : (y < z ? y : z))
+            }
+            return d[la, lb]
+        }
+        length($0) >= 3 && index(t, $0) == 1 && length($0) > plen { pref = $0; plen = length($0) }
+        { k = dist(t, $0); if (best == "" || k < bestd) { best = $0; bestd = k } }
+        END { if (pref != "") print pref; else if (bestd <= 2) print best }'
 }
 
 # ---------------------------------------------------------------------------

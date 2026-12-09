@@ -227,7 +227,7 @@ test('wizard e2e: banner only while the console waits, a failed run explains its
     // The first install attempt fails; Retry must be able to run it again.
     fs.writeFileSync(installStub, `if [ ! -e "${box.dir}/install-failed-once" ]; then touch "${box.dir}/install-failed-once"; echo INSTALL-BROKE; exit 9; fi\necho INSTALLED-OK\n`);
     const child = spawn('script', ['-qec', `"${process.execPath}" "${server}" --port ${port}`, '/dev/null'], {
-        env: { ...process.env, PATH: `${box.bin}:${process.env.PATH}`, AEGIS_INSTALLER_TEST_VOLUME: '1', AEGIS_VOLUME_IMG: box.img, AEGIS_VOLUME_MNT: box.mnt, AEGIS_INSTALLER_INSTALL_SH: installStub },
+        env: { ...process.env, PATH: `${box.bin}:${process.env.PATH}`, HOME: box.dir, AEGIS_INSTALLER_TEST_VOLUME: '1', AEGIS_VOLUME_IMG: box.img, AEGIS_VOLUME_MNT: box.mnt, AEGIS_INSTALLER_INSTALL_SH: installStub },
     });
     let screen = '', seen = 0, answers = [];
     const pump = () => {
@@ -290,6 +290,11 @@ test('wizard e2e: banner only while the console waits, a failed run explains its
         assert.match(installLog, /INSTALL-FINISHED rc=0/);
         assert.equal((await fetch(base + '/api/confirm', { method: 'POST', headers: H, body: '{}' })).status, 409, 'the install starts once');
 
+        // Provisioning writes the mode file and the mount helpers into HOME:
+        // they must land in the sandbox, never in the real home of whoever
+        // runs the suite (they leaked there and broke aegis-workstation's tests).
+        assert.ok(fs.existsSync(path.join(box.dir, '.local', 'state', 'aegis', 'mode')), 'mode written under the sandbox HOME');
+        assert.ok(fs.existsSync(path.join(box.dir, 'mount-aegis.sh')), 'helpers written under the sandbox HOME');
         // Delete the test volume: the answer arrives only once it is gone,
         // so the page can reload straight into "missing".
         const del = await fetch(base + '/api/volume/cleanup', { method: 'POST', headers: H });
