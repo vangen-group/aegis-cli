@@ -28,12 +28,16 @@ LOOP=$(sudo losetup -j "$IMG" --output NAME --noheadings 2>/dev/null | cut -d: -
 if [ -z "$LOOP" ]; then
     LOOP=$(sudo losetup --find --show "$IMG" | cut -d: -f1)
 fi
-trap 'sudo losetup -d "$LOOP" 2>/dev/null || true' ERR
+# POSIX sh (dash on Ubuntu/WSL) has no ERR trap: release the loop device on
+# any failed exit instead, and keep it once the volume is mounted.
+OPENED=0
+trap '[ "$OPENED" = 1 ] || sudo losetup -d "$LOOP" 2>/dev/null || true' EXIT
 
 sudo cryptsetup luksOpen "$LOOP" "$MAPPER"
 sudo mkdir -p "$MNT"
 sudo mount "/dev/mapper/$MAPPER" "$MNT"
 sudo chown "\${SUDO_UID:-${o.uid}}:\${SUDO_GID:-${o.gid}}" "$MNT"
+OPENED=1
 echo "Aegis secure volume abierto en $MNT ($LOOP -> /dev/mapper/$MAPPER)"
 `;
 
