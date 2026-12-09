@@ -53,6 +53,17 @@ jobs:
             }
           done
 
+      - name: "CLI tests: cli-typo-suggest.test.js"
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: |
+          set -o pipefail
+          node --test --test-timeout=120000 --test-force-exit tests/cli-typo-suggest.test.js 2>&1 | tee "test-cli-typo-suggest.test.js.log" || {
+            grep -E 'not ok|✖|AssertionError|actual:|expected:|Error' "test-cli-typo-suggest.test.js.log" | head -40 |
+              while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
+
       - name: "Installer tests: install-helpers.test.js"
         if: ${{ !cancelled() }}
         timeout-minutes: 3
