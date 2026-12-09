@@ -201,3 +201,29 @@ test('each stage panel shows its own step number, in both languages', async () =
     assert.ok(!/YES/.test(HTML), 'no stale YES instructions');
     assert.match(JS, /el\('done'\)\.onclick=\(\)=>go\(5\)/, 'Terminar moves on to the last stage');
 });
+
+// The zip does not ship Node: inside a fresh WSL Ubuntu the bootstrap is the
+// first thing that runs and there is no node yet. It must say how to get it,
+// in the default language, instead of a bare "no node found".
+test('bootstrap.sh without node says how to install it', () => {
+    const dir = tempDir('aegis-wizard-nonode-');
+    try {
+        fs.mkdirSync(path.join(dir, 'installer'), { recursive: true });
+        for (const f of ['installer/server.mjs', 'installer/assets.mjs', 'installer/bootstrap.sh', 'install.sh']) {
+            fs.copyFileSync(path.join(REPO_ROOT, f), path.join(dir, f));
+        }
+        const bin = path.join(dir, 'bin');
+        fs.mkdirSync(bin);
+        for (const tool of ['dirname', 'pwd']) {
+            const real = spawnSync('sh', ['-c', `command -v ${tool}`], { encoding: 'utf8' }).stdout.trim();
+            if (real.startsWith('/')) fs.symlinkSync(real, path.join(bin, tool));
+        }
+        const r = spawnSync('/bin/sh', [path.join(dir, 'installer', 'bootstrap.sh')], { encoding: 'utf8', env: { PATH: bin } });
+        assert.notEqual(r.status, 0);
+        assert.match(r.stderr, /Node\.js/);
+        assert.match(r.stderr, /sudo apt update && sudo apt install -y nodejs/);
+        assert.match(r.stderr, /AEGIS_INSTALLER_NODE/);
+    } finally {
+        rmrf(dir);
+    }
+});

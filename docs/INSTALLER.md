@@ -11,7 +11,8 @@ live in `odd/tasks/install-wizard.md`.
    a loopback server (`installer/server.mjs`), and the pinned `install.sh`
    plus the `VERSION` stamp.
 2. **Bootstrap** — validates the bundle layout (missing files, symlinks),
-   then starts the server with bundled/system node. On Windows the `.cmd`
+   then starts the server with the system `node` (the bundle does not ship
+   Node; without it the bootstrap prints the `apt` command). On Windows the `.cmd`
    relaunches everything inside the WSL2 Ubuntu distro (`wsl -e` +
    `WSLENV` path handoff); without WSL it prints the exact enabling commands
    and pauses. The terminal never closes on failure (unconditional pause).

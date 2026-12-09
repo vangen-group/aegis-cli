@@ -19,6 +19,10 @@ const HINTS = {
         es: 'instalá Docker Desktop (docker.com) — en Windows activá primero el backend WSL2; después abrilo y volvé a correr este instalador',
         en: 'install Docker Desktop (docker.com) — on Windows enable the WSL2 backend first; then start it and run this installer again',
     },
+    dockerWsl: {
+        es: 'abrí Docker Desktop en Windows y en Settings → Resources → WSL Integration activá esta distro de Ubuntu (sin eso el comando docker no existe acá); después verificá en esta terminal con docker info y volvé a correr este instalador',
+        en: 'start Docker Desktop on Windows and in Settings → Resources → WSL Integration enable this Ubuntu distro (without it the docker command does not exist here); then verify with docker info in this terminal and run this installer again',
+    },
     dockerLinux: {
         es: 'instalá Docker Engine para tu distribución (docs.docker.com/engine/install) y arrancá el servicio, después volvé a correr este instalador',
         en: 'install Docker Engine for your distribution (docs.docker.com/engine/install) and start the service, then run this installer again',
@@ -102,7 +106,7 @@ function collectPrereqs({ platform = process.platform, runner, lang = 'es', demo
         } catch {
             state = 'unknown';
         }
-        return { id, label: lab || resolvedLabel, state, hint: hintOf(id) || hint };
+        return { id, label: lab || resolvedLabel, state, hint: (hint && (hint[lang] || hint.en)) || hintOf(id) };
     };
     if (platform === 'windows-wsl') {
         // The .cmd relaunched us inside the WSL2 Ubuntu distro: virtualization
@@ -119,7 +123,7 @@ function collectPrereqs({ platform = process.platform, runner, lang = 'es', demo
                 state: 'ok',
                 hint: hintOf('virtualization'),
             },
-            check('docker', { es: 'Docker Desktop corriendo (backend WSL2)', en: 'Docker Desktop running (WSL2 backend)' }, dockerProbe, HINTS.docker),
+            check('docker', { es: 'Docker Desktop corriendo (backend WSL2)', en: 'Docker Desktop running (WSL2 backend)' }, dockerProbe, HINTS.dockerWsl),
             check('luks-tools', '', (r) => luksToolsCheck(r, lang)),
             check('aegis', '', (r) => aegisCheck(r, lang), hintOf('aegis')),
         ];
