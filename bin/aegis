@@ -1844,6 +1844,30 @@ docker_exec_path() {
     MSYS_NO_PATHCONV=1 docker exec "$@"
 }
 
+# When /home/dev is a fresh bind directory (the encrypted data root), Docker
+# creates every missing mount-point under it as root -- /home/dev itself,
+# ~/.cache, and each cache volume's target -- because the image's dev-owned
+# copies are never copied onto a bind mount. The dev user then cannot create
+# anything there. Hand ONLY the root-owned mount-points back to dev (never a
+# recursive chown of the home), from a one-shot root container on the same
+# volumes: the dev container itself drops every capability.
+prepare_home_dirs() {
+    if ! docker_exec_path "$DEV_CONTAINER" sh -c 'test -w /home/dev && test -w /home/dev/.cache' 2>/dev/null; then
+        log "the home has root-owned mount-points (Docker created them) -- handing them to dev."
+        local image
+        image="$(docker inspect -f '{{.Config.Image}}' "$DEV_CONTAINER" 2>/dev/null)" || image=""
+        if [[ -z "$image" ]] || ! MSYS_NO_PATHCONV=1 docker run --rm --user 0 --network none \
+            --volumes-from "$DEV_CONTAINER" --entrypoint sh "$image" -c \
+            'for d in /home/dev /home/dev/.cache /home/dev/.cache/pnpm /home/dev/.cache/ccache /home/dev/.cache/uv /home/dev/go /home/dev/go/pkg /home/dev/go/pkg/mod /home/dev/.nuget /home/dev/.nuget/packages /home/dev/.m2; do if [ -d "$d" ] && [ "$(stat -c %u "$d")" = 0 ]; then chown 1000:1000 "$d" || exit 1; fi; done' \
+            >/dev/null; then
+            err "could not hand /home/dev back to dev (uid 1000); fix it by hand:"
+            err "  docker run --rm --user 0 --volumes-from $DEV_CONTAINER --entrypoint chown <dev image> 1000:1000 /home/dev /home/dev/.cache"
+            return 1
+        fi
+    fi
+    docker_exec_path "$DEV_CONTAINER" mkdir -p /home/dev/.cache/go-tmp /home/dev/.cache/exec-tmp
+}
+
 # Same MSYS/Git Bash path-mangling problem as docker_exec_path() above, but for
 # a plain `node` call: node is a Windows .exe when the launcher runs under Git
 # Bash, so every HOST path it receives (the license file, the device credential,
@@ -2405,7 +2429,7 @@ cmd_up() {
     # will actually write through. Fails closed, and names both sides.
     assert_container_sees_code_bind || exit 1
     log "preparing the cache directories."
-    docker_exec_path "$DEV_CONTAINER" mkdir -p /home/dev/.cache/go-tmp /home/dev/.cache/exec-tmp
+    prepare_home_dirs || exit 1
 
     pg_step 5 5 "first-run init"
     if docker_exec_path "$DEV_CONTAINER" test -f "$FIRST_RUN_MARKER" 2>/dev/null; then
