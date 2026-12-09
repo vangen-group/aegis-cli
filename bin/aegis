@@ -4131,10 +4131,11 @@ cmd_license() {
             exit 2
             ;;
     esac
-    local file="$AEGIS_LICENSE_FILE"
+    local file="$AEGIS_LICENSE_FILE" show_id=""
     while [[ $# -gt 0 ]]; do
         case "$1" in
-            --file) file="${2:-}"; [[ -z "$file" ]] && { err "usage: aegis ${_LICENSE_CMD} [--file <path>]"; exit 2; }; shift 2 ;;
+            --file) file="${2:-}"; [[ -z "$file" ]] && { err "usage: aegis ${_LICENSE_CMD} [--file <path>] [--show-id]"; exit 2; }; shift 2 ;;
+            --show-id) show_id="--show-id"; shift ;;
             *) err "unknown option: $1"; exit 2 ;;
         esac
     done
@@ -4148,7 +4149,22 @@ cmd_license() {
         err "the configuration is incomplete - the accepted license keys are missing: $AEGIS_LICENSE_KEYS_FILE"
         exit 1
     fi
-    node "$LICENSE_JS" verify "$file" "$AEGIS_LICENSE_KEYS_FILE"
+    # The Ed25519 check stays in aegis-license.js; src/commands/license.ts only
+    # decides what its report shows: license_id and activation are masked
+    # unless --show-id (the license id activates a machine, and this output
+    # ends up in screenshots and tickets). Exit code and stderr are untouched.
+    local out rc=0
+    out="$(node "$LICENSE_JS" verify "$file" "$AEGIS_LICENSE_KEYS_FILE")" || rc=$?
+    if [[ -n "$out" ]]; then
+        if [[ -f "$CORE_JS" ]]; then
+            # shellcheck disable=SC2086
+            printf '%s\n' "$out" | node "$(_to_native_path "$CORE_JS")" license-report $show_id
+        else
+            # Never fall back to printing the ids unmasked.
+            printf '%s\n' "$out" | grep -v -E '^(license_id|activation):'
+        fi
+    fi
+    return "$rc"
 }
 
 cmd_connect() {

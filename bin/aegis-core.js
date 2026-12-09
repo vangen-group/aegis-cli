@@ -88,7 +88,8 @@ Advanced commands:
   aegis telemetry status           Whether it is on, where it goes (never the token)
   aegis telemetry on               Turn it on: sends to Vangen's fixed collector
   aegis telemetry off              Turn it off and forget the token
-  aegis license [--file <path>]    Verify the license offline (alias: \`aegis account\`)
+  aegis license [--file <path>] [--show-id]
+                                   Verify the license offline; ids masked unless --show-id (alias: \`aegis account\`)
   aegis license activate <license-id> [--url <url>]
                                    Claim a seat for this machine and store the license
   aegis license renew              Re-sign this machine's license under the current key
@@ -124,7 +125,8 @@ Usage: aegis <command> [options]
 Common commands:
   aegis license activate <license-id> [--url <url>]
                                    Claim a seat for this machine and store the license
-  aegis license [--file <path>]    Verify the license offline (alias: \`aegis account\`)
+  aegis license [--file <path>] [--show-id]
+                                   Verify the license offline; ids masked unless --show-id (alias: \`aegis account\`)
   aegis version                    Print the product version
 
 Advanced commands:
@@ -161,16 +163,56 @@ function run(args) {
   return 0;
 }
 
+// src/commands/license.ts
+var license_exports = {};
+__export(license_exports, {
+  maskReport: () => maskReport,
+  run: () => run2
+});
+var import_node_fs = require("node:fs");
+
+// src/lib/mask.ts
+function maskId(id) {
+  const v = id.trim();
+  if (v.length <= 8) return "****";
+  const sep = v.indexOf("_");
+  const prefix = sep > 0 && sep <= 6 ? v.slice(0, sep + 1) : "";
+  return `${prefix}****${v.slice(-4)}`;
+}
+
+// src/commands/license.ts
+var MASKED_FIELDS = ["license_id:", "activation:"];
+function maskReport(report, showId = false) {
+  if (showId) return report;
+  return report.split("\n").map((line) => {
+    const field2 = MASKED_FIELDS.find((f) => line.startsWith(f));
+    if (!field2) return line;
+    const value = line.slice(field2.length);
+    const pad = value.length - value.trimStart().length;
+    return field2 + " ".repeat(pad) + maskId(value.trim());
+  }).join("\n");
+}
+function run2(args) {
+  const showId = args.includes("--show-id");
+  let input = "";
+  try {
+    input = (0, import_node_fs.readFileSync)(0, "utf8");
+  } catch {
+  }
+  process.stdout.write(maskReport(input, showId));
+  return 0;
+}
+
 // src/commands/status.ts
 var status_exports = {};
 __export(status_exports, {
-  run: () => run2,
+  run: () => run3,
   serviceRows: () => serviceRows,
   statusText: () => statusText,
   tildify: () => tildify,
   volumeSizes: () => volumeSizes
 });
-var import_node_fs = require("node:fs");
+var import_node_fs2 = require("node:fs");
 var import_node_path = require("node:path");
 function tildify(path, home) {
   if (!home) return path;
@@ -255,8 +297,8 @@ function statusText(input) {
   }
   return lines.join("\n") + "\n";
 }
-var read = (file) => file && (0, import_node_fs.existsSync)(file) ? (0, import_node_fs.readFileSync)(file, "utf8") : "";
-function run2(args) {
+var read = (file) => file && (0, import_node_fs2.existsSync)(file) ? (0, import_node_fs2.readFileSync)(file, "utf8") : "";
+function run3(args) {
   const o = {};
   for (let i = 0; i < args.length; i += 2) {
     const k = args[i];
@@ -276,7 +318,7 @@ function run2(args) {
     composePs: read(o.ps),
     stats: read(o.stats),
     du: read(o.du),
-    backupMarker: marker && (0, import_node_fs.existsSync)(marker) ? (0, import_node_fs.readFileSync)(marker, "utf8") : void 0
+    backupMarker: marker && (0, import_node_fs2.existsSync)(marker) ? (0, import_node_fs2.readFileSync)(marker, "utf8") : void 0
   }));
   return 0;
 }
@@ -285,7 +327,7 @@ function run2(args) {
 var suggest_exports = {};
 __export(suggest_exports, {
   TOP_LEVEL_COMMANDS: () => TOP_LEVEL_COMMANDS,
-  run: () => run3,
+  run: () => run4,
   suggestCommand: () => suggestCommand
 });
 
@@ -351,7 +393,7 @@ function suggestCommand(typo, commands = TOP_LEVEL_COMMANDS) {
   }
   return bestDistance <= 2 ? best : void 0;
 }
-function run3(args) {
+function run4(args) {
   const guess = suggestCommand(args[0] ?? "");
   if (guess) process.stdout.write(`${guess}
 `);
@@ -361,12 +403,12 @@ function run3(args) {
 // src/commands/telemetry.ts
 var telemetry_exports = {};
 __export(telemetry_exports, {
-  run: () => run4
+  run: () => run5
 });
-var import_node_fs3 = require("node:fs");
+var import_node_fs4 = require("node:fs");
 
 // src/lib/telemetry.ts
-var import_node_fs2 = require("node:fs");
+var import_node_fs3 = require("node:fs");
 var import_node_os = require("node:os");
 var import_node_path2 = require("node:path");
 var import_node_crypto = require("node:crypto");
@@ -561,7 +603,7 @@ function configPath() {
 }
 function readConfig() {
   try {
-    const c = JSON.parse((0, import_node_fs2.readFileSync)(configPath(), "utf8"));
+    const c = JSON.parse((0, import_node_fs3.readFileSync)(configPath(), "utf8"));
     return c && typeof c === "object" ? c : {};
   } catch {
     return {};
@@ -569,10 +611,10 @@ function readConfig() {
 }
 function writeConfig(config) {
   const file = configPath();
-  (0, import_node_fs2.mkdirSync)((0, import_node_path2.dirname)(file), { recursive: true });
-  (0, import_node_fs2.writeFileSync)(file, JSON.stringify(config, null, 2) + "\n", { mode: 384 });
+  (0, import_node_fs3.mkdirSync)((0, import_node_path2.dirname)(file), { recursive: true });
+  (0, import_node_fs3.writeFileSync)(file, JSON.stringify(config, null, 2) + "\n", { mode: 384 });
   try {
-    (0, import_node_fs2.chmodSync)(file, 384);
+    (0, import_node_fs3.chmodSync)(file, 384);
   } catch {
   }
 }
@@ -597,7 +639,7 @@ function debug(message) {
 function launcherVersion(workstationDir) {
   if (!workstationDir) return "unknown";
   try {
-    const v = JSON.parse((0, import_node_fs2.readFileSync)((0, import_node_path2.join)(workstationDir, "version.json"), "utf8")).version;
+    const v = JSON.parse((0, import_node_fs3.readFileSync)((0, import_node_path2.join)(workstationDir, "version.json"), "utf8")).version;
     return typeof v === "string" && VERSION_RE.test(v) ? v : "unknown";
   } catch {
     return "unknown";
@@ -606,7 +648,7 @@ function launcherVersion(workstationDir) {
 function readLanguages() {
   const file = process.env.AEGIS_ENV_FILE || (0, import_node_path2.join)((0, import_node_os.homedir)(), ".aegis", "environments.json");
   try {
-    return languagesFromManifest(JSON.parse((0, import_node_fs2.readFileSync)(file, "utf8")));
+    return languagesFromManifest(JSON.parse((0, import_node_fs3.readFileSync)(file, "utf8")));
   } catch {
     return [];
   }
@@ -691,7 +733,7 @@ function parseArgs(argv) {
 }
 function readStdin() {
   try {
-    return (0, import_node_fs3.readFileSync)(0, "utf8").trim();
+    return (0, import_node_fs4.readFileSync)(0, "utf8").trim();
   } catch {
     return "";
   }
@@ -726,7 +768,7 @@ async function main(argv) {
   process.stderr.write("usage: aegis-core telemetry send|status|enable|disable\n");
   return 2;
 }
-async function run4(args) {
+async function run5(args) {
   try {
     return await main(args);
   } catch {
@@ -737,16 +779,16 @@ async function run4(args) {
 // src/commands/version.ts
 var version_exports = {};
 __export(version_exports, {
-  run: () => run5,
+  run: () => run6,
   versionText: () => versionText
 });
 
 // src/lib/license.ts
-var import_node_fs4 = require("node:fs");
+var import_node_fs5 = require("node:fs");
 var import_node_child_process = require("node:child_process");
 function licenseState(paths, nodeBin = process.execPath) {
   const { licenseFile, keysFile, licenseJs } = paths;
-  if (!(0, import_node_fs4.existsSync)(licenseFile) || !(0, import_node_fs4.existsSync)(keysFile) || !(0, import_node_fs4.existsSync)(licenseJs)) return "none";
+  if (!(0, import_node_fs5.existsSync)(licenseFile) || !(0, import_node_fs5.existsSync)(keysFile) || !(0, import_node_fs5.existsSync)(licenseJs)) return "none";
   const r = (0, import_node_child_process.spawnSync)(nodeBin, [licenseJs, "verify", licenseFile, keysFile], { encoding: "utf8" });
   if (r.status === 0) return "valid";
   if (r.status === 1 && (r.stdout ?? "") !== "") return "expired";
@@ -754,19 +796,19 @@ function licenseState(paths, nodeBin = process.execPath) {
 }
 
 // src/lib/versions.ts
-var import_node_fs5 = require("node:fs");
+var import_node_fs6 = require("node:fs");
 var import_node_path3 = require("node:path");
 function cliVersion(cliDir) {
   const file = (0, import_node_path3.join)(cliDir, "VERSION");
-  if (!(0, import_node_fs5.existsSync)(file)) return void 0;
-  const first = (0, import_node_fs5.readFileSync)(file, "utf8").split("\n")[0] ?? "";
+  if (!(0, import_node_fs6.existsSync)(file)) return void 0;
+  const first = (0, import_node_fs6.readFileSync)(file, "utf8").split("\n")[0] ?? "";
   const v = (first.split(" ")[0] ?? "").replace(/\s/g, "");
   return v === "" ? void 0 : v;
 }
 function productVersion(workstationDir) {
   const file = (0, import_node_path3.join)(workstationDir, "version.json");
-  if (!(0, import_node_fs5.existsSync)(file)) return void 0;
-  for (const line of (0, import_node_fs5.readFileSync)(file, "utf8").split("\n")) {
+  if (!(0, import_node_fs6.existsSync)(file)) return void 0;
+  for (const line of (0, import_node_fs6.readFileSync)(file, "utf8").split("\n")) {
     const m = /"version"\s*:\s*"([0-9][0-9A-Za-z.+-]*)"/.exec(line);
     if (m) return m[1];
   }
@@ -793,7 +835,7 @@ var FLAGS = {
   "--keys-file": "keysFile",
   "--license-js": "licenseJs"
 };
-function run5(args) {
+function run6(args) {
   const inputs = {};
   for (let i = 0; i < args.length; i += 2) {
     const key = FLAGS[args[i]];
@@ -818,6 +860,7 @@ function run5(args) {
 // src/main.ts
 var COMMANDS = {
   help: help_exports,
+  "license-report": license_exports,
   status: status_exports,
   suggest: suggest_exports,
   telemetry: telemetry_exports,

@@ -69,6 +69,17 @@ class ExitSignal {
     constructor(code) { this.code = code; }
 }
 
+// Same rule as src/lib/mask.ts (kept in sync by test/ts/license.test.ts):
+// short type prefix + last 4 characters. The license id activates a machine,
+// and this summary ends up in screenshots and tickets.
+function maskId(id) {
+    const v = String(id || '').trim();
+    if (v.length <= 8) return '****';
+    const sep = v.indexOf('_');
+    const prefix = sep > 0 && sep <= 6 ? v.slice(0, sep + 1) : '';
+    return prefix + '****' + v.slice(-4);
+}
+
 function die(msg, code) {
     process.stderr.write('aegis-activate: ' + msg + '\n');
     throw new ExitSignal(code || 1);
@@ -508,8 +519,8 @@ async function main() {
 
     report([
         'status:        ' + statusLine,
-        'license_id:    ' + (returnedLicenseId || licenseId),
-        'activation_id: ' + returnedActivationId,
+        'license_id:    ' + maskId(returnedLicenseId || licenseId),
+        'activation_id: ' + maskId(returnedActivationId),
         'license_file:  ' + licenseFile,
         'credential:    ' + credentialLine,
     ]);

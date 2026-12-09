@@ -318,6 +318,16 @@ async function rotateCredentialIfNeeded(apiUrl, credentialFile, credential, pars
 // seat was revoked, rotated out, or never existed is the service's knowledge
 // (SEC-17 keeps those indistinguishable), so the remedy is the same and the
 // message names no cause: re-activate.
+// Same rule as src/lib/mask.ts (kept in sync by test/ts/license.test.ts):
+// short type prefix + last 4 characters.
+function maskId(id) {
+    const v = String(id || '').trim();
+    if (v.length <= 8) return '****';
+    const sep = v.indexOf('_');
+    const prefix = sep > 0 && sep <= 6 ? v.slice(0, sep + 1) : '';
+    return prefix + '****' + v.slice(-4);
+}
+
 function credentialRefused(status, parsed, credential) {
     const message = serviceError(status, parsed);
     if (status !== 401) return message;
@@ -422,8 +432,8 @@ async function main() {
     if (verb === 'heartbeat') {
         const seen = r.parsed && typeof r.parsed.last_seen_at === 'string' ? r.parsed.last_seen_at : null;
         const lines = [
-            'license_id:    ' + (r.parsed && r.parsed.license_id || credential.license_id),
-            'activation_id: ' + (r.parsed && r.parsed.activation_id || credential.activation_id),
+            'license_id:    ' + maskId(r.parsed && r.parsed.license_id || credential.license_id),
+            'activation_id: ' + maskId(r.parsed && r.parsed.activation_id || credential.activation_id),
             'last_seen_at:  ' + (seen === null ? 'the service did not say' : seen),
         ];
         if (rotation !== null && rotation.stored) {
@@ -449,8 +459,10 @@ async function main() {
             }
         }
         report([
-            'seat released: license_id=' + (r.parsed && r.parsed.license_id || credential.license_id)
-                + ' activation_id=' + (r.parsed && r.parsed.activation_id || credential.activation_id),
+            // Masked like `aegis license` shows them (src/lib/mask.ts): the
+            // license id activates a machine and this ends up in tickets.
+            'seat released: license_id=' + maskId(r.parsed && r.parsed.license_id || credential.license_id)
+                + ' activation_id=' + maskId(r.parsed && r.parsed.activation_id || credential.activation_id),
             'removed:       ' + (removed.length ? removed.join(' and ') : 'there was nothing local to remove'),
             'note:          the offline verifier cannot know a seat was released, which is why these files go.',
         ]);
@@ -498,7 +510,7 @@ async function main() {
 
     const payload = decodePayload(token) || {};
     const lines = [
-        'renewed:       license_id=' + (r.parsed && r.parsed.license_id || credential.license_id)
+        'renewed:       license_id=' + maskId(r.parsed && r.parsed.license_id || credential.license_id)
             + ' key_id=' + (payload.kid === undefined ? '?' : payload.kid),
         'expires_at:    ' + (payload.expires_at === undefined ? 'the new license does not say' : payload.expires_at),
         'written:       ' + licenseFile,
