@@ -164,6 +164,7 @@ jobs:
             ./VERSION \
             ./aegis \
             ./aegis-activate.js \
+            ./aegis-core.js \
             ./aegis-license-api.js \
             ./aegis-license-keys.json \
             ./aegis-license.js \
