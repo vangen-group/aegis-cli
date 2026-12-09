@@ -2,6 +2,16 @@
 
 All notable changes to the Aegis CLI are documented here.
 
+## [0.6.30](https://github.com/vangen-group/aegis-cli/compare/v0.6.29...v0.6.30) (2026-12-09)
+
+
+### Bug Fixes
+
+* **installer:** block step 1 until the LUKS volume tools are installed ([#66](https://github.com/vangen-group/aegis-cli/issues/66)) ([aa871cf](https://github.com/vangen-group/aegis-cli/commit/aa871cf2564cfd051a498e60d4b6f29f5adb2962))
+* **installer:** make mount-aegis.sh run under dash ([#67](https://github.com/vangen-group/aegis-cli/issues/67)) ([19976b4](https://github.com/vangen-group/aegis-cli/commit/19976b4fab0eb3215beb571bef44e5382fb701cb))
+* **installer:** say how to get node and enable Docker's WSL integration ([#69](https://github.com/vangen-group/aegis-cli/issues/69)) ([d02f8da](https://github.com/vangen-group/aegis-cli/commit/d02f8da45e1ccf13b9d163970982b38080c0b493))
+* provisioning test HOME leak; suggest the closest command for a typo ([#70](https://github.com/vangen-group/aegis-cli/issues/70)) ([9e15b3b](https://github.com/vangen-group/aegis-cli/commit/9e15b3b0061e64b2d41f26c9a4c5742548d3a1d3))
+
 ## [0.6.27](https://github.com/vangen-group/aegis-cli/compare/v0.6.26...v0.6.27) (2026-11-13)
 
 
