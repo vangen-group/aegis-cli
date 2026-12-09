@@ -57,16 +57,16 @@ aegis down -v
 aegis env list
 
 # Add a language
-aegis add environment java 21 --yes
-aegis add environment node 22
+aegis env add java 21 --yes
+aegis env add node 22
 
 # Remove a language
-aegis remove environment java 21
+aegis env rm java 21
 
 # Add a tool
-aegis add tool gh
-aegis add tool az
-aegis add tool chromium
+aegis tool add gh
+aegis tool add az
+aegis tool add chromium
 
 # Rebuild image
 aegis env rebuild
@@ -143,8 +143,8 @@ aegis account
 aegis status
 
 # Connect to database network
-aegis connect database-network
-aegis disconnect database-network
+aegis net connect database-network
+aegis net disconnect database-network
 ```
 
 ## Flags & Options
