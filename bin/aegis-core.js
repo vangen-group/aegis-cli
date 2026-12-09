@@ -21,7 +21,7 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 // src/main.ts
 var main_exports = {};
 __export(main_exports, {
-  main: () => main
+  main: () => main2
 });
 module.exports = __toCommonJS(main_exports);
 
@@ -238,19 +238,395 @@ function run2(args) {
   return 0;
 }
 
+// src/commands/telemetry.ts
+var telemetry_exports = {};
+__export(telemetry_exports, {
+  run: () => run3
+});
+var import_node_fs2 = require("node:fs");
+
+// src/lib/telemetry.ts
+var import_node_fs = require("node:fs");
+var import_node_os = require("node:os");
+var import_node_path = require("node:path");
+var import_node_crypto = require("node:crypto");
+var TIMEOUT_MS = 3e3;
+var DURATION_BOUNDS = [0.5, 1, 2, 5, 10, 30, 60, 120, 300, 600];
+var DEFAULT_ENDPOINT = "https://vangen-telemetry-ingest.up.railway.app";
+var DEFAULT_TOKEN = "F6WX6hIFfivzRCdqGElzAiR_7e7neQZNdt3ARoH4wn8";
+var SINGLE_COMMANDS = [
+  "up",
+  "shell",
+  "herdr",
+  "sandbox",
+  "promote",
+  "stop",
+  "down",
+  "status",
+  "version",
+  "audit",
+  "install",
+  "update",
+  "connect",
+  "disconnect",
+  "backup",
+  "restore",
+  "export",
+  "import"
+];
+var GROUP_COMMANDS = {
+  // 'account' is only the licence now: 'license' is its default report and
+  // the rest are aliases of the same verbs under 'license'.
+  account: ["license", "activate", "renew", "heartbeat", "retire"],
+  license: ["show", "activate", "renew", "heartbeat", "retire"],
+  env: ["list", "rebuild"],
+  secret: ["list", "show", "put", "rm"],
+  allow: ["list", "add", "remove", "reload", "denied", "test"],
+  add: ["environment", "tool"],
+  // `build windows|clean` was removed from the CLI (2026-12); the names stay
+  // in the vocabulary so the collector's series do not change shape.
+  build: ["windows", "clean"],
+  remove: ["environment", "tool"]
+};
+var KNOWN_LANGUAGES = ["java", "dotnet", "node", "go", "python", "cpp"];
+var VERSION_RE = /^[A-Za-z0-9._+-]{1,40}$/;
+function classifyCommand(first, second) {
+  if (first !== void 0 && SINGLE_COMMANDS.includes(first)) return first;
+  if (first !== void 0 && Object.prototype.hasOwnProperty.call(GROUP_COMMANDS, first) && second !== void 0 && GROUP_COMMANDS[first].includes(second)) {
+    return first + " " + second;
+  }
+  return "other";
+}
+function vocabulary() {
+  const names = SINGLE_COMMANDS.slice();
+  for (const [group, subs] of Object.entries(GROUP_COMMANDS)) for (const s of subs) names.push(group + " " + s);
+  return names.concat(["other"]);
+}
+function osType(platform) {
+  const p = platform || process.platform;
+  if (p === "win32") return "windows";
+  if (p === "linux" || p === "darwin") return p;
+  return "other";
+}
+function languagesFromManifest(manifest) {
+  const out = [];
+  if (!manifest || typeof manifest !== "object") return out;
+  const m = manifest;
+  for (const lang of KNOWN_LANGUAGES) {
+    const v = m[lang];
+    if (Array.isArray(v)) {
+      for (const ver of v) if (typeof ver === "string" && VERSION_RE.test(ver)) out.push({ language: lang, version: ver });
+    } else if (v === true) {
+      out.push({ language: lang, version: "enabled" });
+    }
+  }
+  return out;
+}
+var str = (key, value) => ({ key, value: { stringValue: String(value) } });
+function buildPayload(o) {
+  const nowMs = o.nowMs === void 0 ? Date.now() : o.nowMs;
+  const durationS = Math.max(0, Number(o.durationSeconds) || 0);
+  const exitCode = Number.isInteger(o.exitCode) ? o.exitCode : 1;
+  const outcome = exitCode === 0 ? "ok" : "error";
+  const command = vocabulary().includes(o.command ?? "") ? o.command : "other";
+  const end = BigInt(nowMs) * 1000000n;
+  const start = end - BigInt(Math.round(durationS * 1e9));
+  const t = { startTimeUnixNano: start.toString(), timeUnixNano: end.toString() };
+  let bucket = DURATION_BOUNDS.findIndex((b) => durationS <= b);
+  if (bucket === -1) bucket = DURATION_BOUNDS.length;
+  const bucketCounts = DURATION_BOUNDS.concat([0]).map((_, i) => i === bucket ? "1" : "0");
+  const metrics = [
+    {
+      name: "aegis.cli.commands",
+      sum: {
+        aggregationTemporality: 1,
+        isMonotonic: true,
+        dataPoints: [{
+          ...t,
+          asInt: "1",
+          attributes: [str("command", command), str("outcome", outcome), { key: "exit_code", value: { intValue: String(exitCode) } }]
+        }]
+      }
+    },
+    {
+      name: "aegis.cli.command.duration",
+      unit: "s",
+      histogram: {
+        aggregationTemporality: 1,
+        dataPoints: [{
+          ...t,
+          count: "1",
+          sum: durationS,
+          bucketCounts,
+          explicitBounds: DURATION_BOUNDS.slice(),
+          attributes: [str("command", command), str("outcome", outcome)]
+        }]
+      }
+    }
+  ];
+  const langs = o.languages || [];
+  if (langs.length > 0) {
+    metrics.push({
+      name: "aegis.workstation.language",
+      gauge: {
+        dataPoints: langs.map((l) => ({
+          timeUnixNano: end.toString(),
+          asInt: "1",
+          attributes: [str("language", l.language), str("version", l.version)]
+        }))
+      }
+    });
+  }
+  const payload = {
+    resourceMetrics: [{
+      resource: {
+        attributes: [
+          str("service.name", "aegis-cli"),
+          str("service.version", o.version || "unknown"),
+          str("os.type", o.osType || osType()),
+          str("host.id", o.hostId || "")
+        ]
+      },
+      scopeMetrics: [{ scope: { name: "aegis-cli" }, metrics }]
+    }]
+  };
+  const span = buildSpan(o, t);
+  if (span) Object.assign(payload, span);
+  return payload;
+}
+var TRACE_ID_RE = /^[0-9a-f]{32}$/;
+var SPAN_ID_RE = /^[0-9a-f]{16}$/;
+function buildSpan(o, times) {
+  const traceId = String(o.traceId || "");
+  const spanId = String(o.spanId || "");
+  if (!TRACE_ID_RE.test(traceId) || !SPAN_ID_RE.test(spanId)) return null;
+  const exitCode = Number.isInteger(o.exitCode) ? o.exitCode : 1;
+  const command = vocabulary().includes(o.command ?? "") ? o.command : "other";
+  const attributes = [
+    str("aegis.command", command),
+    str("aegis.outcome", exitCode === 0 ? "ok" : "error"),
+    { key: "aegis.exit_code", value: { intValue: String(exitCode) } }
+  ];
+  const requestId = String(o.requestId || "");
+  if (SPAN_ID_RE.test(requestId)) attributes.push(str("aegis.request_id", requestId));
+  return {
+    resourceSpans: [{
+      resource: {
+        attributes: [
+          str("service.name", "aegis-cli"),
+          str("service.version", o.version || "unknown"),
+          str("os.type", o.osType || osType()),
+          str("host.id", o.hostId || "")
+        ]
+      },
+      scopeSpans: [{
+        scope: { name: "aegis-cli" },
+        spans: [{
+          traceId,
+          spanId,
+          name: "aegis.command",
+          kind: 1,
+          startTimeUnixNano: times.startTimeUnixNano,
+          endTimeUnixNano: times.timeUnixNano,
+          // A failed command is a failed span.
+          status: { code: exitCode === 0 ? 1 : 2 },
+          attributes
+        }]
+      }]
+    }]
+  };
+}
+function configPath() {
+  return process.env.AEGIS_TELEMETRY_FILE || (0, import_node_path.join)((0, import_node_os.homedir)(), ".aegis", "telemetry.json");
+}
+function readConfig() {
+  try {
+    const c = JSON.parse((0, import_node_fs.readFileSync)(configPath(), "utf8"));
+    return c && typeof c === "object" ? c : {};
+  } catch {
+    return {};
+  }
+}
+function writeConfig(config) {
+  const file = configPath();
+  (0, import_node_fs.mkdirSync)((0, import_node_path.dirname)(file), { recursive: true });
+  (0, import_node_fs.writeFileSync)(file, JSON.stringify(config, null, 2) + "\n", { mode: 384 });
+  try {
+    (0, import_node_fs.chmodSync)(file, 384);
+  } catch {
+  }
+}
+function killSwitch() {
+  return String(process.env.AEGIS_TELEMETRY || "").toLowerCase() === "off";
+}
+function endpointError(endpoint) {
+  let u;
+  try {
+    u = new URL(endpoint);
+  } catch {
+    return "the endpoint is not a valid URL";
+  }
+  if (u.protocol === "https:") return null;
+  const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(u.hostname);
+  if (u.protocol === "http:" && loopback) return null;
+  return "the endpoint must be https (http is accepted only for localhost)";
+}
+function debug(message) {
+  if (process.env.AEGIS_TELEMETRY_DEBUG === "1") process.stderr.write("telemetry: " + message + "\n");
+}
+function launcherVersion(workstationDir) {
+  if (!workstationDir) return "unknown";
+  try {
+    const v = JSON.parse((0, import_node_fs.readFileSync)((0, import_node_path.join)(workstationDir, "version.json"), "utf8")).version;
+    return typeof v === "string" && VERSION_RE.test(v) ? v : "unknown";
+  } catch {
+    return "unknown";
+  }
+}
+function readLanguages() {
+  const file = process.env.AEGIS_ENV_FILE || (0, import_node_path.join)((0, import_node_os.homedir)(), ".aegis", "environments.json");
+  try {
+    return languagesFromManifest(JSON.parse((0, import_node_fs.readFileSync)(file, "utf8")));
+  } catch {
+    return [];
+  }
+}
+async function send(o) {
+  try {
+    if (killSwitch()) return { sent: false, reason: "kill switch" };
+    const cfg = readConfig();
+    if (cfg.enabled !== true || !cfg.endpoint || !cfg.token) return { sent: false, reason: "not enabled" };
+    const bad = endpointError(cfg.endpoint);
+    if (bad) return { sent: false, reason: bad };
+    const body = JSON.stringify(buildPayload({
+      command: o.command,
+      exitCode: o.exitCode,
+      durationSeconds: (Number(o.durationMs) || 0) / 1e3,
+      version: launcherVersion(o.workstationDir),
+      hostId: cfg.hostId,
+      languages: readLanguages(),
+      // Set by the launcher; absent (older launcher, direct call) means no span.
+      traceId: process.env.AEGIS_TRACE_ID,
+      spanId: process.env.AEGIS_SPAN_ID,
+      requestId: process.env.AEGIS_REQUEST_ID
+    }));
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), o.timeoutMs || TIMEOUT_MS);
+    try {
+      const res = await fetch(cfg.endpoint.replace(/\/+$/, "") + "/v1/metrics", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer " + cfg.token },
+        body,
+        signal: ctl.signal
+      });
+      return { sent: res.ok, status: res.status, reason: res.ok ? "ok" : "http " + res.status };
+    } finally {
+      clearTimeout(timer);
+    }
+  } catch (e) {
+    return { sent: false, reason: "error: " + (e instanceof Error && e.name ? e.name : "unknown") };
+  }
+}
+function status() {
+  const cfg = readConfig();
+  const lines = [];
+  lines.push("telemetry: " + (cfg.enabled === true && !killSwitch() ? "on" : "off"));
+  if (killSwitch()) lines.push("kill switch: AEGIS_TELEMETRY=off is set, nothing is sent");
+  lines.push("endpoint: " + (cfg.endpoint || "not set"));
+  lines.push("token: " + (cfg.token ? "set" : "not set"));
+  if (cfg.hostId) lines.push("install id: " + cfg.hostId);
+  lines.push("config: " + configPath());
+  return lines.join("\n");
+}
+function enable(o) {
+  const endpoint = o.endpoint || DEFAULT_ENDPOINT;
+  const token = o.token || DEFAULT_TOKEN;
+  const bad = endpointError(endpoint);
+  if (bad) return { ok: false, message: bad };
+  const cfg = readConfig();
+  writeConfig({
+    enabled: true,
+    endpoint: endpoint.replace(/\/+$/, ""),
+    token,
+    hostId: cfg.hostId || (0, import_node_crypto.randomUUID)()
+  });
+  return { ok: true, message: "telemetry is on" };
+}
+function disable() {
+  const cfg = readConfig();
+  writeConfig({ enabled: false, endpoint: cfg.endpoint || "", hostId: cfg.hostId || (0, import_node_crypto.randomUUID)() });
+  return { ok: true, message: "telemetry is off (the stored token was removed)" };
+}
+
+// src/commands/telemetry.ts
+function parseArgs(argv) {
+  const o = {};
+  for (let i = 0; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === "--token-stdin") o.tokenStdin = "true";
+    else if (a.startsWith("--")) o[a.slice(2).replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = argv[++i];
+    else o._ = o._ === void 0 ? a : `${o._} ${a}`;
+  }
+  return o;
+}
+function readStdin() {
+  try {
+    return (0, import_node_fs2.readFileSync)(0, "utf8").trim();
+  } catch {
+    return "";
+  }
+}
+async function main(argv) {
+  const verb = argv[0];
+  const o = parseArgs(argv.slice(1));
+  if (verb === "send") {
+    const r = await send({
+      command: o.command || classifyCommand(o.first, o.second),
+      exitCode: parseInt(o.exitCode ?? "", 10),
+      durationMs: Number(o.durationMs),
+      workstationDir: o.workstationDir
+    });
+    debug(r.sent ? "sent" : "not sent (" + r.reason + ")");
+    return 0;
+  }
+  if (verb === "status") {
+    process.stdout.write(status() + "\n");
+    return 0;
+  }
+  if (verb === "enable") {
+    const token = o.tokenStdin ? readStdin() : o.token;
+    const r = enable({ endpoint: o.endpoint, token });
+    (r.ok ? process.stdout : process.stderr).write(r.message + "\n");
+    return r.ok ? 0 : 2;
+  }
+  if (verb === "disable") {
+    process.stdout.write(disable().message + "\n");
+    return 0;
+  }
+  process.stderr.write("usage: aegis-core telemetry send|status|enable|disable\n");
+  return 2;
+}
+async function run3(args) {
+  try {
+    return await main(args);
+  } catch {
+    return 0;
+  }
+}
+
 // src/commands/version.ts
 var version_exports = {};
 __export(version_exports, {
-  run: () => run3,
+  run: () => run4,
   versionText: () => versionText
 });
 
 // src/lib/license.ts
-var import_node_fs = require("node:fs");
+var import_node_fs3 = require("node:fs");
 var import_node_child_process = require("node:child_process");
 function licenseState(paths, nodeBin = process.execPath) {
   const { licenseFile, keysFile, licenseJs } = paths;
-  if (!(0, import_node_fs.existsSync)(licenseFile) || !(0, import_node_fs.existsSync)(keysFile) || !(0, import_node_fs.existsSync)(licenseJs)) return "none";
+  if (!(0, import_node_fs3.existsSync)(licenseFile) || !(0, import_node_fs3.existsSync)(keysFile) || !(0, import_node_fs3.existsSync)(licenseJs)) return "none";
   const r = (0, import_node_child_process.spawnSync)(nodeBin, [licenseJs, "verify", licenseFile, keysFile], { encoding: "utf8" });
   if (r.status === 0) return "valid";
   if (r.status === 1 && (r.stdout ?? "") !== "") return "expired";
@@ -258,19 +634,19 @@ function licenseState(paths, nodeBin = process.execPath) {
 }
 
 // src/lib/versions.ts
-var import_node_fs2 = require("node:fs");
-var import_node_path = require("node:path");
+var import_node_fs4 = require("node:fs");
+var import_node_path2 = require("node:path");
 function cliVersion(cliDir) {
-  const file = (0, import_node_path.join)(cliDir, "VERSION");
-  if (!(0, import_node_fs2.existsSync)(file)) return void 0;
-  const first = (0, import_node_fs2.readFileSync)(file, "utf8").split("\n")[0] ?? "";
+  const file = (0, import_node_path2.join)(cliDir, "VERSION");
+  if (!(0, import_node_fs4.existsSync)(file)) return void 0;
+  const first = (0, import_node_fs4.readFileSync)(file, "utf8").split("\n")[0] ?? "";
   const v = (first.split(" ")[0] ?? "").replace(/\s/g, "");
   return v === "" ? void 0 : v;
 }
 function productVersion(workstationDir) {
-  const file = (0, import_node_path.join)(workstationDir, "version.json");
-  if (!(0, import_node_fs2.existsSync)(file)) return void 0;
-  for (const line of (0, import_node_fs2.readFileSync)(file, "utf8").split("\n")) {
+  const file = (0, import_node_path2.join)(workstationDir, "version.json");
+  if (!(0, import_node_fs4.existsSync)(file)) return void 0;
+  for (const line of (0, import_node_fs4.readFileSync)(file, "utf8").split("\n")) {
     const m = /"version"\s*:\s*"([0-9][0-9A-Za-z.+-]*)"/.exec(line);
     if (m) return m[1];
   }
@@ -297,7 +673,7 @@ var FLAGS = {
   "--keys-file": "keysFile",
   "--license-js": "licenseJs"
 };
-function run3(args) {
+function run4(args) {
   const inputs = {};
   for (let i = 0; i < args.length; i += 2) {
     const key = FLAGS[args[i]];
@@ -323,9 +699,10 @@ function run3(args) {
 var COMMANDS = {
   help: help_exports,
   suggest: suggest_exports,
+  telemetry: telemetry_exports,
   version: version_exports
 };
-async function main(argv) {
+async function main2(argv) {
   const [name, ...args] = argv;
   const command = name === void 0 ? void 0 : COMMANDS[name];
   if (!command) {
@@ -335,7 +712,7 @@ async function main(argv) {
   }
   return command.run(args);
 }
-main(process.argv.slice(2)).then(
+main2(process.argv.slice(2)).then(
   (code) => {
     process.exitCode = code;
   },
