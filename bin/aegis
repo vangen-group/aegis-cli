@@ -905,12 +905,12 @@ GENERATED_DIR="${AEGIS_WORKSTATION_DIR%/}/.devcontainer/generated"
 BUILD_LOG_DIR="${AEGIS_BUILD_LOG_DIR:-$HOME/.aegis/logs}"
 
 # Sync contract: same set as the language loops in generate-build-context.sh,
-# generate-allowlist.sh and aegis-build-view.js LANGUAGES (test/registry-sync.test.js).
+# generate-allowlist.sh and LANGS in src/lib/env-manifest.ts (test/registry-sync.test.js).
 ALL_LANGS="go node python dotnet java"
 # Opt-in tools baked into the image when turned on (`aegis tool add <name>`):
 # gh/az/railway are CLIs, chromium is the Debian browser + fonts Playwright
 # uses through CHROMIUM_EXECUTABLE for page.pdf() and screenshots.
-# Sync contract: same set as aegis-env.js TOOLS (test/registry-sync.test.js).
+# Sync contract: same set as TOOLS in src/lib/env-manifest.ts (test/registry-sync.test.js).
 ALL_TOOLS="gh az railway chromium"
 
 # T28: the signed license token and the public keys accepted for it. The
