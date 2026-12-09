@@ -110,7 +110,7 @@
 #                           for this workstation. No default of its own: an
 #                           explicit value always wins, otherwise the copy
 #                           `aegis install` placed in AEGIS_INSTALL_DIR.
-#   AEGIS_SERVICES_NETWORK  Default network name for `aegis connect`.
+#   AEGIS_SERVICES_NETWORK  Default network name for `aegis net connect`.
 #   GH_TOKEN, ANTHROPIC_API_KEY, GIT_AUTHOR_*, GIT_COMMITTER_*
 #                           Forwarded into the container ONLY via
 #                           `docker exec -e NAME` at `shell`/`herdr` time —
@@ -907,7 +907,7 @@ BUILD_LOG_DIR="${AEGIS_BUILD_LOG_DIR:-$HOME/.aegis/logs}"
 # Sync contract: same set as the language loops in generate-build-context.sh,
 # generate-allowlist.sh and aegis-build-view.js LANGUAGES (test/registry-sync.test.js).
 ALL_LANGS="go node python dotnet java"
-# Opt-in tools baked into the image when turned on (`aegis add tool <name>`):
+# Opt-in tools baked into the image when turned on (`aegis tool add <name>`):
 # gh/az/railway are CLIs, chromium is the Debian browser + fonts Playwright
 # uses through CHROMIUM_EXECUTABLE for page.pdf() and screenshots.
 # Sync contract: same set as aegis-env.js TOOLS (test/registry-sync.test.js).
@@ -2151,7 +2151,7 @@ manifest_requests_anything() {
 # changes with a release). A new manifest or a new product version therefore
 # names a new tag, and an old image can never be mistaken for the current one.
 # CRs are dropped so a CRLF checkout hashes like an LF one.
-# How to retry an env-image build: `add`/`remove environment|tool` rebuild by
+# How to retry an env-image build: `env add|rm` and `tool add|rm` rebuild by
 # themselves, but `env rebuild` forces one without changing the manifest.
 _rebuild_hint() {
     printf "'aegis env rebuild' (or 'aegis up' again)"
@@ -2316,7 +2316,7 @@ cmd_up() {
     # Desktop versions) silently bind an empty directory there. Cheap and
     # network-free (falls back to always-on-only entries if no manifest
     # exists yet — see generate-allowlist.sh), so it is safe to run on every
-    # `up`, not just after `aegis add/remove environment`.
+    # `up`, not just after `aegis env add|rm`.
     if [[ -f "$GEN_ALLOWLIST_SH" ]]; then
         pg_step 3 5 "generating the egress allowlist"
         # The script is an internal: its output goes to a log, and `aegis` is the
@@ -3056,8 +3056,8 @@ cmd_allow_usage() {
     err "usage: aegis allow list"
     err "       aegis allow add <domain> [--reason \"...\"] [--for 30m|2h|7d] [--ip]"
     err "       aegis allow add db <host> --port <n> [--reason \"...\"]   (a database, reached by its real name through dbports)"
-    err "       aegis allow remove <domain>"
-    err "       aegis allow remove <host> <n>   (take that database back out)"
+    err "       aegis allow rm <domain>"
+    err "       aegis allow rm <host> <n>   (take that database back out)"
     err "       aegis allow migrate             (turn legacy {host, port} entries into databases)"
     err "       aegis allow reload"
     err "       aegis allow denied [--last <log-lines>]"
@@ -3070,7 +3070,7 @@ cmd_allow() {
     case "$action" in
         list)   cmd_allow_list ;;
         add)    cmd_allow_add "$@" ;;
-        remove) cmd_allow_remove "$@" ;;
+        rm)     cmd_allow_remove "$@" ;;
         migrate) cmd_allow_migrate "$@" ;;
         reload) cmd_allow_reload ;;
         denied) cmd_allow_denied "$@" ;;
@@ -3394,7 +3394,7 @@ cmd_allow_test() {
             log "dbports: $host:$port is an allowed database — dev resolves $host to dbports, which forwards to the real host."
         else
             log "the egress proxy only carries ports 443 and 80, plus SSH per registered server: $host:$port is not open."
-            log "if it is an SSH server: aegis ssh new <name> --host $host --port $port   (or: aegis ssh set <name> --host $host --port $port)"
+            log "if it is an SSH server: aegis ssh add <name> --host $host --port $port   (or: aegis ssh set <name> --host $host --port $port)"
             log "if it is a database: aegis allow add db $host --port $port --reason \"<por que>\""
         fi
         return 0
@@ -3569,8 +3569,8 @@ cmd_allow_remove() {
     local seen=0 received=""
     while [[ $# -gt 0 ]]; do
         case "$1" in
-            --port) err "--port is gone from remove: a database is removed with: aegis allow remove <host> <n>"; exit 2 ;;
-            -*)     err "unknown option for 'aegis allow remove': $1"; exit 2 ;;
+            --port) err "--port is gone from remove: a database is removed with: aegis allow rm <host> <n>"; exit 2 ;;
+            -*)     err "unknown option for 'aegis allow rm': $1"; exit 2 ;;
             *)      seen=$((seen + 1)); received="${received}${received:+ }$1"
                     if [[ -z "$domain" ]]; then domain="$1"; elif [[ -z "$port" ]]; then port="$1"; fi
                     shift ;;
@@ -3580,8 +3580,8 @@ cmd_allow_remove() {
         allow_one_value "domain" "$seen" "$received"
     fi
     if [[ -z "$domain" ]]; then
-        err "usage: aegis allow remove <domain>"
-        err "       aegis allow remove <host> <n>   (take that database back out)"
+        err "usage: aegis allow rm <domain>"
+        err "       aegis allow rm <host> <n>   (take that database back out)"
         exit 2
     fi
     if [[ -n "$port" ]] && { [[ ! "$port" =~ ^[0-9]+$ ]] || (( 10#$port < 1 || 10#$port > 65535 )); }; then
@@ -5186,13 +5186,13 @@ secret_kind_resolve() {
 }
 
 # SSH keys have ONE owner since aegis-ssh S6: `aegis ssh`. The git-ssh and
-# server kinds are refused by `secret put` (flag, menu and implied namespace),
+# server kinds are refused by `secret add` (flag, menu and implied namespace),
 # pointing at the command that replaces them. Existing keys keep working.
 secret_kind_not_ssh() {
     case "$1" in
         git-ssh|server)
-            err "SSH keys are no longer sealed with 'aegis secret put' (kind '${1}' moved to 'aegis ssh'):"
-            err "  create one:   aegis ssh new <name> --host <host> [--port <p>] [--user <u>] [--type ed25519|rsa]"
+            err "SSH keys are no longer sealed with 'aegis secret add' (kind '${1}' moved to 'aegis ssh'):"
+            err "  create one:   aegis ssh add <name> --host <host> [--port <p>] [--user <u>] [--type ed25519|rsa]"
             err "  bring yours:  aegis ssh import <name> --from <private-key-file> --host <host>"
             return 1 ;;
     esac
@@ -5206,8 +5206,8 @@ secret_kind_ask() {
     local __var="$1" name="$2" answer
     cat >&2 <<'KINDMENU'
 aegis: what are you sealing?
-  1) git-ssh   moved: SSH keys are made with 'aegis ssh new|import'
-  2) server    moved: SSH keys are made with 'aegis ssh new|import'
+  1) git-ssh   moved: SSH keys are made with 'aegis ssh add|import'
+  2) server    moved: SSH keys are made with 'aegis ssh add|import'
   3) env       a project .env (KEY=VALUE lines)
   4) token     one line VAR=value (a PAT / API token)
 aegis: kind [1-4]:
@@ -5304,11 +5304,11 @@ cmd_secret_put() {
             --stdin) piped=1; shift ;;
             --prompt) promptmode=1; shift ;;
             --var) [[ -n "${2:-}" ]] || { err "--var requires a variable name"; exit 2; }; varname="$2"; shift 2 ;;
-            -*) err "unknown option for 'aegis secret put': $1"; exit 2 ;;
+            -*) err "unknown option for 'aegis secret add': $1"; exit 2 ;;
             *) name="$1"; shift ;;
         esac
     done
-    vault_require_name "$name" "aegis secret put <name> --from <host-file>  (or:  cat <file> | aegis secret put <name> --stdin)"
+    vault_require_name "$name" "aegis secret add <name> --from <host-file>  (or:  cat <file> | aegis secret add <name> --stdin)"
     if [[ -n "$from" && "$piped" -eq 1 ]]; then
         err "--from and --stdin cannot be combined: pick one source for keys/${name}."
         exit 2
@@ -5325,9 +5325,9 @@ cmd_secret_put() {
         if [[ -t 0 ]]; then
             promptmode=1   # interactive terminal with no source: ask, do not scold
         else
-            err "usage: aegis secret put <name> --from <host-file>"
-            err "       or seal from a pipe:  cat <file> | aegis secret put <name> --stdin"
-            err "       or run it interactively from a terminal:  aegis secret put <name> --prompt"
+            err "usage: aegis secret add <name> --from <host-file>"
+            err "       or seal from a pipe:  cat <file> | aegis secret add <name> --stdin"
+            err "       or run it interactively from a terminal:  aegis secret add <name> --prompt"
             exit 2
         fi
     fi
@@ -5364,7 +5364,7 @@ cmd_secret_put() {
     # read from the TERMINAL: stdin here carries the secret, not the answer
     # (vault_read_hidden_line). There is no vault_confirm on this path because
     # it would read the same stdin the data is arriving on; a scripted
-    # `cat <file> | aegis secret put <name> --stdin` is the point of the flag,
+    # `cat <file> | aegis secret add <name> --stdin` is the point of the flag,
     # and the replace warning below is said out loud instead.
     if [[ "$promptmode" -eq 1 ]]; then
         # T39.5: the owner types the value — masked twice, in memory only, the
@@ -5372,7 +5372,7 @@ cmd_secret_put() {
         # multi-line and belongs to --from.
         [[ "$kind" == "token" ]] || {
             err "put --prompt seals ONE-LINE token secrets (VAR=value)."
-            err "for env (multi-line), seal from a host file: aegis secret put ${name} --kind env --from <file>."
+            err "for env (multi-line), seal from a host file: aegis secret add ${name} --kind env --from <file>."
             exit 2
         }
         if [[ -z "$varname" ]]; then
@@ -5403,7 +5403,7 @@ cmd_secret_put() {
     if [[ "$piped" -eq 1 ]]; then
         if [[ -t 0 ]]; then
             err "--stdin has no piped data. Pipe the secret in:"
-            err "  cat <file> | aegis secret put ${name} --stdin"
+            err "  cat <file> | aegis secret add ${name} --stdin"
             exit 2
         fi
         if vault_run ro sh -c '[ -d "/vault/keys/$1" ] && echo yes || echo no' sh "$name" | grep -q yes; then
@@ -5495,7 +5495,7 @@ cmd_secret_edit() {
         exit 1
     fi
     if ! vault_run ro sh -c '[ -e "/vault/keys/$1" ] && echo yes || echo no' sh "$name" | grep -q yes; then
-        err "no such secret: keys/${name} — create one with 'aegis secret put'."
+        err "no such secret: keys/${name} — create one with 'aegis secret add'."
         exit 2
     fi
 
@@ -5697,7 +5697,7 @@ EOF
 
 # --- aegis ssh: Aegis creates and owns SSH credentials ------------------------
 #
-# ONE owner for SSH (odd/tasks/aegis-ssh.md): `aegis ssh new` generates the key
+# ONE owner for SSH (odd/tasks/aegis-ssh.md): `aegis ssh add` generates the key
 # on the host, seals the private key and its sidecars in the vault, registers the
 # server's (host, port) so the egress proxy opens exactly that SSH port, and
 # prints ONLY the public key — the line to send to whoever runs the server.
@@ -5727,7 +5727,7 @@ aegis ssh — SSH keys and servers, created and owned by Aegis
 Usage: aegis ssh <subcommand> [options]
 
 Subcommands:
-  aegis ssh new <name> --host <host> [--port <p>] [--user <u>] [--type ed25519|rsa]
+  aegis ssh add <name> --host <host> [--port <p>] [--user <u>] [--type ed25519|rsa]
                                    Generate a key (ed25519 by default; rsa = 4096 bits),
                                    confirm the server's host key, seal everything in the
                                    vault, open that server's SSH port, and print ONLY the
@@ -5746,7 +5746,7 @@ Options:
   --host <host>                    The server (a hostname or an IPv4 address)
   --port <p>                       Its SSH port (default 22); only this port is opened
   --user <u>                       The login user (a forge uses git)
-  --type ed25519|rsa               Key type for 'new' (rsa: 4096 bits, e.g. Azure)
+  --type ed25519|rsa               Key type for 'add' (rsa: 4096 bits, e.g. Azure)
   --known-hosts-from <file>        Use this host key instead of fetching and confirming one
 
 Host keys are never trusted silently: the fingerprint is shown and the command
@@ -5761,7 +5761,7 @@ cmd_ssh() {
     local action="${1:-help}"
     [[ $# -gt 0 ]] && shift || true
     case "$action" in
-        new) cmd_ssh_new "$@" ;;
+        add) cmd_ssh_new "$@" ;;
         import) cmd_ssh_import "$@" ;;
         list) cmd_ssh_list "$@" ;;
         show) cmd_ssh_show "$@" ;;
@@ -5770,7 +5770,7 @@ cmd_ssh() {
         help|-h|--help) cmd_ssh_help ;;
         *)
             err "unknown 'aegis ssh' subcommand: ${action}"
-            err "usage: aegis ssh new|import|list|show|set|rm ...  (see: aegis ssh help)"
+            err "usage: aegis ssh add|import|list|show|set|rm ...  (see: aegis ssh help)"
             exit 2
             ;;
     esac
@@ -5895,7 +5895,7 @@ ssh_parse_opts() {
                     --host) SSH_OPT_HOST="$2" ;;
                     --port) SSH_OPT_PORT="$2" ;;
                     --user) SSH_OPT_USER="$2" ;;
-                    --type) [[ "$cmd" == new ]] || { err "--type is only for 'aegis ssh new'"; exit 2; }; SSH_OPT_TYPE="$2" ;;
+                    --type) [[ "$cmd" == new ]] || { err "--type is only for 'aegis ssh add'"; exit 2; }; SSH_OPT_TYPE="$2" ;;
                     --from) [[ "$cmd" == import ]] || { err "--from is only for 'aegis ssh import'"; exit 2; }; SSH_OPT_FROM="$2" ;;
                     --known-hosts-from) SSH_OPT_KH="$2" ;;
                 esac
@@ -5918,7 +5918,7 @@ _ssh_create() {
     local mode="$1"
     shift
     ssh_parse_opts "$mode" "$@"
-    local usage="aegis ssh new <name> --host <host> [--port <p>] [--user <u>] [--type ed25519|rsa]"
+    local usage="aegis ssh add <name> --host <host> [--port <p>] [--user <u>] [--type ed25519|rsa]"
     [[ "$mode" == import ]] && usage="aegis ssh import <name> --from <private-key-file> --host <host> [--port <p>] [--user <u>]"
     if [[ -z "$SSH_OPT_NAME" || -z "$SSH_OPT_HOST" ]]; then
         err "usage: ${usage}"
@@ -6005,7 +6005,7 @@ cmd_ssh_show() {
     esac
     if [[ "$(vault_state "${vname}.pub")" == missing ]]; then
         err "keys/${vname} has no public key recorded (it was sealed before 'aegis ssh')."
-        err "its public key is the one you sent when you set it up; or re-create it with 'aegis ssh rm' + 'aegis ssh new'."
+        err "its public key is the one you sent when you set it up; or re-create it with 'aegis ssh rm' + 'aegis ssh add'."
         exit 1
     fi
     vault_ensure_pass "${vname}.pub"
@@ -6027,7 +6027,7 @@ cmd_ssh_set() {
     vname="$(ssh_vault_name "$SSH_OPT_NAME")" || exit $?
     case "$(vault_state "$vname")" in
         enc|plain) ;;
-        *) err "no such SSH key: keys/${vname}  (create one: aegis ssh new ${SSH_OPT_NAME} --host <host>)"; exit 2 ;;
+        *) err "no such SSH key: keys/${vname}  (create one: aegis ssh add ${SSH_OPT_NAME} --host <host>)"; exit 2 ;;
     esac
     vault_prompt_pass_seal "$vname" || exit 1
     # Where it connects now: the store, else the sidecars of a key sealed
@@ -6171,7 +6171,7 @@ cmd_secret() {
     case "$action" in
         list) cmd_secret_list "$@" ;;
         show) cmd_secret_show "$@" ;;
-        put) cmd_secret_put "$@" ;;
+        add) cmd_secret_put "$@" ;;
         edit) cmd_secret_edit "$@" ;;
         host)
             local sub="${1:-}"
@@ -6212,7 +6212,7 @@ aegis secret — the vault (never mounted into the workstation)
                                 the secret side, and the non-secret folders.
                                 Never prints content.
   aegis secret show <name>      Prints ONE secret's content, after a confirmation.
-  aegis secret put <name> [--kind env|token] --from <host-file>
+  aegis secret add <name> [--kind env|token] --from <host-file>
                                 Writes a file into the vault under the kind's
                                 namespace (env/, or the keys/ root for tokens).
                                 SSH keys are made with 'aegis ssh' (see: aegis
@@ -6225,7 +6225,7 @@ aegis secret — the vault (never mounted into the workstation)
                                 passphrase is typed twice, a mismatch writes
                                 nothing.
   aegis secret edit <name>      -- see its own block above.
-  aegis secret put <name> --prompt [--var NAME] [--kind token]
+  aegis secret add <name> --prompt [--var NAME] [--kind token]
                                 ASKS for the value: masked, typed twice, in
                                 the terminal — no host file, no pipe (the
                                 recommended flow from PowerShell/cmd, which
@@ -6234,7 +6234,7 @@ aegis secret — the vault (never mounted into the workstation)
                                 The same seal with the bytes coming from a PIPE
                                 instead of a host file — no clear-text copy is
                                 ever written:
-                                    cat <file> | aegis secret put <name> --kind token --stdin
+                                    cat <file> | aegis secret add <name> --kind token --stdin
                                 --kind is REQUIRED here: stdin carries the
                                 secret, so the CLI cannot ask. The passphrase is
                                 still typed twice, read from the terminal (not
@@ -6278,7 +6278,7 @@ persistent) and removed when the session ends. Each session gets its OWN directo
 there, so several at once (herdr panes, two shells) never disturb each other. The
 metadata it needs lives next to the key: keys/<name>.host (which host to configure)
 and keys/<name>.known_hosts (the host key, provided by you — without it ssh refuses,
-by design). `aegis ssh new|import|set` writes those sidecars sealed.
+by design). `aegis ssh add|import|set` writes those sidecars sealed.
 Repeat --secret to bring in more than one key; inside the session,
 `ssh -F "$AEGIS_SSH_CONFIG" -T git@<host>` tests the same chain git will use.
 
@@ -6897,7 +6897,7 @@ cmd_install() {
     # Activation writes license/device.json into the aegis home BEFORE install
     # runs. Those are credentials, not a previous install: a machine that
     # activated first is still fresh, and must get the all-off manifest
-    # (otherwise its first `add tool` silently turns gh AND az on).
+    # (otherwise its first `tool add` silently turns gh AND az on).
     # Exact-name exclusion (-x -F): the lock basename is user-configurable and
     # must match literally, not as a regex — an ERE would treat its dot as "any
     # character" and a metacharacter in AEGIS_LOCK_FILE would turn the whole
@@ -7072,9 +7072,9 @@ cmd_install() {
     pg_step 4 4 "configuring"
     if [[ "${fresh}" == "1" ]]; then
         if ! command -v node >/dev/null 2>&1; then
-            log "warning: node not found — no tools manifest written; gh and az stay on until 'aegis remove tool'."
+            log "warning: node not found — no tools manifest written; gh and az stay on until 'aegis tool rm'."
         elif [[ "$(node "${dst_native}/scripts/aegis-env.js" init-fresh "$AEGIS_ENV_FILE")" == "created" ]]; then
-            log "fresh install: created $(tildify "$AEGIS_ENV_FILE") with every tool off (add one with: aegis add tool <name>)"
+            log "fresh install: created $(tildify "$AEGIS_ENV_FILE") with every tool off (add one with: aegis tool add <name>)"
         fi
     fi
 
@@ -8005,7 +8005,7 @@ require_volume_subpath_engine() {
 }
 
 # ---------------------------------------------------------------------------
-# T22 — aegis env / aegis add environment / aegis remove environment
+# T22 — aegis env / aegis env add / aegis env rm
 # ---------------------------------------------------------------------------
 
 require_env_helper() {
@@ -8299,17 +8299,19 @@ cmd_env() {
     [[ $# -gt 0 ]] && shift || true
     case "$action" in
         list) cmd_env_list "$@" ;;
+        add) cmd_add_environment "$@" ;;
+        rm) cmd_remove_environment "$@" ;;
         rebuild)
-            # Client-redesign L3: retired. add/remove environment|tool rebuild
+            # Client-redesign L3: retired. env add|rm and tool add|rm rebuild
             # by themselves; this manual escape only duplicated them.
-            err "'aegis env rebuild' was retired: 'aegis add environment|tool' rebuilds by itself."
-            err "  add a language:    aegis add environment <lang> [version...]"
-            err "  add a tool:        aegis add tool <name>"
+            err "'aegis env rebuild' was retired: 'aegis env add' and 'aegis tool add' rebuild by themselves."
+            err "  add a language:    aegis env add <lang> [version...]"
+            err "  add a tool:        aegis tool add <name>"
             exit 2
             ;;
         *)
             err "unknown 'aegis env' subcommand: $action"
-            err "usage: aegis env [list|rebuild]"
+            err "usage: aegis env [list | add <lang> [version...] | rm <lang> <version>]"
             exit 2
             ;;
     esac
@@ -8334,13 +8336,13 @@ cmd_env_list() {
             }
             if (m.cpp) any = true;
             console.log("  " + "cpp".padEnd(8) + (m.cpp ? "yes" : "-"));
-            if (!any) console.log("\n  No languages yet. Add one with: aegis add environment <lang>");
+            if (!any) console.log("\n  No languages yet. Add one with: aegis env add <lang>");
             console.log("\nYour tools:");
             const t = m.tools || {};
             for (const name of process.argv[1].split(" ")) {
                 console.log("  " + name.padEnd(8) + (t[name] ? "yes" : "-"));
             }
-            console.log("\n  Turn one on or off with: aegis add tool <name> / aegis remove tool <name>");
+            console.log("\n  Turn one on or off with: aegis tool add <name> / aegis tool rm <name>");
         });' "$ALL_TOOLS"
     echo
     echo "Installed in the running workstation:"
@@ -8458,7 +8460,7 @@ env_interactive_menu() {
 
 cmd_add_environment() {
     local lang="${1:-}"
-    [[ -z "$lang" ]] && { err "usage: aegis add environment <java|dotnet|node|go|python|cpp> [version...] [--dist temurin|corretto|zulu] [--yes] [--verbose]"; exit 2; }
+    [[ -z "$lang" ]] && { err "usage: aegis env add <java|dotnet|node|go|python|cpp> [version...] [--dist temurin|corretto|zulu] [--yes] [--verbose]"; exit 2; }
     shift
     require_env_helper
 
@@ -8507,7 +8509,7 @@ cmd_add_environment() {
     for r in "${resolved[@]}"; do
         log "adding $lang@$r to the manifest"
         node "$ENV_JS" add-version "$AEGIS_ENV_FILE" "$lang" "$r"
-        BUILD_UNDO="aegis remove environment $lang $r"
+        BUILD_UNDO="aegis env rm $lang $r"
     done
 
     env_rebuild_and_apply
@@ -8519,13 +8521,13 @@ cmd_remove_environment() {
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --verbose) AEGIS_BUILD_VERBOSE=1; shift ;;
-            -*) err "unknown option for 'aegis remove environment': $1"; exit 2 ;;
+            -*) err "unknown option for 'aegis env rm': $1"; exit 2 ;;
             *) positional+=("$1"); shift ;;
         esac
     done
     lang="${positional[0]:-}"
     version="${positional[1]:-}"
-    [[ -z "$lang" ]] && { err "usage: aegis remove environment <java|dotnet|node|go|python|cpp> [version] [--verbose]"; exit 2; }
+    [[ -z "$lang" ]] && { err "usage: aegis env rm <java|dotnet|node|go|python|cpp> [version] [--verbose]"; exit 2; }
     require_env_helper
 
     if [[ "$lang" == "cpp" ]]; then
@@ -8538,7 +8540,7 @@ cmd_remove_environment() {
     case "$lang" in go|node|python|dotnet|java) ;; *) err "unknown language: $lang (expected one of: $ALL_LANGS cpp)"; exit 2 ;; esac
 
     if [[ -z "$version" ]]; then
-        err "usage: aegis remove environment $lang <version> [--verbose]"
+        err "usage: aegis env rm $lang <version> [--verbose]"
         err "currently in the manifest:"
         node "$ENV_JS" versions-file "$AEGIS_ENV_FILE" "$lang" | sed 's/^/    /' >&2
         exit 2
@@ -8546,13 +8548,13 @@ cmd_remove_environment() {
 
     log "removing $lang@$version from the manifest"
     node "$ENV_JS" remove-version "$AEGIS_ENV_FILE" "$lang" "$version"
-    BUILD_UNDO="aegis add environment $lang $version --yes"
+    BUILD_UNDO="aegis env add $lang $version --yes"
     env_rebuild_and_apply
 }
 
 # --- Opt-in tools (gh, az, railway, chromium) -------------------------------
 # Same model as cpp: one boolean per tool in the manifest, and the image is
-# rebuilt from it. `aegis add tool` / `aegis remove tool` without a name list
+# rebuilt from it. `aegis tool add` / `aegis tool rm` without a name list
 # the tools and whether each one is on.
 
 tool_list() {
@@ -8567,7 +8569,7 @@ tool_list() {
     done
 }
 
-# Shared body of `aegis add tool` (value=true) and `aegis remove tool`
+# Shared body of `aegis tool add` (value=true) and `aegis tool rm`
 # (value=false).
 tool_set_and_rebuild() {
     local verb="$1" value="$2"
@@ -8610,9 +8612,9 @@ tool_set_and_rebuild() {
     node "$ENV_JS" set-tool "$AEGIS_ENV_FILE" "$tool" "$value"
     log "$tool turned $state in the manifest."
     if [[ "$value" == "true" ]]; then
-        BUILD_UNDO="aegis remove tool $tool"
+        BUILD_UNDO="aegis tool rm $tool"
     else
-        BUILD_UNDO="aegis add tool $tool --yes"
+        BUILD_UNDO="aegis tool add $tool --yes"
     fi
     env_rebuild_and_apply
 }
@@ -8919,7 +8921,7 @@ aegis profile — the personal OpenCode provider profile, persisted (T38)
   aegis profile show
         The storage path, the stored provider names, and whether those
         providers are currently present in opencode.json (applied vs pending).
-  aegis profile clear
+  aegis profile rm
         Remove the stored profile only. The live opencode.json is untouched.
 
 configure-workstation.sh re-applies the stored profile at the end of every
@@ -8937,13 +8939,13 @@ cmd_profile() {
         show)
             [[ $# -eq 0 ]] || { err "usage: aegis profile show"; exit 2; }
             cmd_profile_show ;;
-        clear)
-            [[ $# -eq 0 ]] || { err "usage: aegis profile clear"; exit 2; }
+        rm)
+            [[ $# -eq 0 ]] || { err "usage: aegis profile rm"; exit 2; }
             cmd_profile_clear ;;
         help|-h|--help) cmd_profile_help ;;
         *)
             err "unknown 'aegis profile' subcommand: $action"
-            err "usage: aegis profile [use <path|name>|show|clear]"
+            err "usage: aegis profile [use <path|name>|show|rm]"
             exit 2
             ;;
     esac
@@ -9635,28 +9637,18 @@ main() {
         volume) cmd_volume "$@" ;;
         image) cmd_image "$@" ;;
         env) cmd_env "$@" ;;
-        add)
-            case "${1:-}" in
-                environment) shift; cmd_add_environment "$@" ;;
-                tool) shift; cmd_add_tool "$@" ;;
+        tool)
+            case "${1:-list}" in
+                add) shift; cmd_add_tool "$@" ;;
+                rm) shift; cmd_remove_tool "$@" ;;
+                # `aegis tool add` without a name listed the tools; `tool list` is its name now.
+                list) [[ $# -gt 0 ]] && shift; cmd_add_tool ;;
                 *)
-                    err "unknown 'aegis add' subcommand: ${1:-<none>} (expected: aegis add environment ... | aegis add tool ...)"
+                    err "unknown 'aegis tool' subcommand: ${1} (expected: aegis tool list | add <name> | rm <name>)"
                     exit 2
                     ;;
             esac
             ;;
-        remove)
-            case "${1:-}" in
-                environment) shift; cmd_remove_environment "$@" ;;
-                tool) shift; cmd_remove_tool "$@" ;;
-                *)
-                    err "unknown 'aegis remove' subcommand: ${1:-<none>} (expected: aegis remove environment ... | aegis remove tool ...)"
-                    exit 2
-                    ;;
-            esac
-            ;;
-        connect) cmd_connect "$@" ;;
-        disconnect) cmd_disconnect "$@" ;;
         stop) cmd_stop "$@" ;;
         down) cmd_down "$@" ;;
         status) cmd_status "$@" ;;
@@ -9677,6 +9669,12 @@ main() {
         help|-h|--help) cmd_help ;;
         *)
             err "unknown command: $sub"
+            if [[ "$sub" == "add" || "$sub" == "remove" ]]; then
+                # The old verb-first spelling with an unknown noun: say the new order.
+                local verb="add"; [[ "$sub" == "remove" ]] && verb="rm"
+                err "the noun comes first now: aegis env ${verb} <lang> ... | aegis tool ${verb} <name>"
+                exit 2
+            fi
             if [[ "$sub" == "build" ]]; then
                 # T25 `aegis build windows` was removed (2026-12); its isolated
                 # Inno Setup + Wine recipe lives on, standalone.
@@ -9887,13 +9885,28 @@ _telemetry_on_exit() {
     return 0
 }
 
+# Command names follow ONE standard, `aegis <noun> <verb>` (src/lib/commands.ts).
+# Old spellings ('aegis env add', 'aegis secret add', ...) still work:
+# they are rewritten here, before the license gate, telemetry and dispatch,
+# and the rewrite says the new name. NUL-separated so any argument survives;
+# a while-read loop, not mapfile -d, for bash 3.2 (macOS).
+if [[ $# -gt 0 ]] && command -v node >/dev/null 2>&1 && [[ -f "$CORE_JS" ]]; then
+    _aegis_argv=()
+    while IFS= read -r -d '' _aegis_arg; do _aegis_argv+=("$_aegis_arg"); done \
+        < <(node "$(_to_native_path "$CORE_JS")" canonical "$@")
+    if [[ ${#_aegis_argv[@]} -gt 0 ]]; then
+        set -- "${_aegis_argv[@]}"
+    fi
+    unset _aegis_argv _aegis_arg
+fi
+
 _TELEMETRY_FIRST="${1:-}"
 case "$_TELEMETRY_FIRST" in
     # The defaults the dispatchers apply have to be applied here too, or a bare
     # `aegis account` -- which reports the licence -- would be counted as "other".
     account) _TELEMETRY_SECOND="${2:-license}" ;;
     license) _TELEMETRY_SECOND="${2:-show}" ;;
-    env|secret|allow|add|remove|build) _TELEMETRY_SECOND="${2:-}" ;;
+    env|secret|allow|tool|net|ssh|add|remove|build) _TELEMETRY_SECOND="${2:-}" ;;
 esac
 _TELEMETRY_START_NS="$(_telemetry_now_ns)"
 

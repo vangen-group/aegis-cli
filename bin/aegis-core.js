@@ -171,7 +171,7 @@ function allowListText(entries, origins, customFile, st) {
   out.push(hints([
     ["aegis allow add <domain> [--reason <why>]", "allow a domain"],
     ["aegis allow add db <host> --port <n>", "reach a database"],
-    ["aegis allow remove <domain>", "remove one of yours"]
+    ["aegis allow rm <domain>", "remove one of yours"]
   ], st));
   out.push(st.dim(`  your entries live in ${customFile}`), "");
   return out.join("\n");
@@ -189,6 +189,48 @@ function run(args) {
   return 0;
 }
 
+// src/commands/canonical.ts
+var canonical_exports = {};
+__export(canonical_exports, {
+  run: () => run2
+});
+
+// src/lib/commands.ts
+var ALIASES = [
+  { from: ["add", "environment"], to: ["env", "add"] },
+  { from: ["remove", "environment"], to: ["env", "rm"] },
+  { from: ["add", "tool"], to: ["tool", "add"] },
+  { from: ["remove", "tool"], to: ["tool", "rm"] },
+  { from: ["allow", "remove"], to: ["allow", "rm"] },
+  { from: ["secret", "put"], to: ["secret", "add"] },
+  { from: ["ssh", "new"], to: ["ssh", "add"] },
+  { from: ["profile", "clear"], to: ["profile", "rm"] },
+  { from: ["connect"], to: ["net", "connect"] },
+  { from: ["disconnect"], to: ["net", "disconnect"] }
+];
+function canonicalize(argv) {
+  for (const a of ALIASES) {
+    if (a.from.every((w, i) => argv[i] === w)) {
+      return {
+        argv: [...a.to, ...argv.slice(a.from.length)],
+        renamed: { from: `aegis ${a.from.join(" ")}`, to: `aegis ${a.to.join(" ")}` }
+      };
+    }
+  }
+  return { argv: [...argv] };
+}
+
+// src/commands/canonical.ts
+function run2(args) {
+  const c = canonicalize(args);
+  if (c.renamed) {
+    process.stderr.write(`aegis: '${c.renamed.from}' is now '${c.renamed.to}' (the old name still works for now).
+`);
+  }
+  process.stdout.write(c.argv.map((a) => `${a}\0`).join(""));
+  return 0;
+}
+
 // src/commands/help.ts
 var help_exports = {};
 __export(help_exports, {
@@ -196,7 +238,7 @@ __export(help_exports, {
   EXPIRED_APPENDIX: () => EXPIRED_APPENDIX,
   UNLICENSED: () => UNLICENSED,
   helpText: () => helpText,
-  run: () => run2
+  run: () => run3
 });
 var CLIENT = `aegis — Aegis Workstation: hermetic dev workstation for supervised AI agents
 
@@ -221,7 +263,7 @@ Common commands:
   aegis import <host-path> <path>  Copy a file into the workstation
   aegis secret list                What is in the vault (names, sizes and dates)
   aegis secret show <name>         Print ONE secret's content, after a confirmation
-  aegis secret put <name> --from <host-file>|--stdin
+  aegis secret add <name> --from <host-file>|--stdin
                                    Seal a file or a pipe into the vault (REPLACES)
   aegis secret rm <name>           Remove one secret (no undo)
   aegis backup [--dest <dir>] [--full]
@@ -233,17 +275,16 @@ Advanced commands:
   aegis audit                      Check the security posture (PASS / FAIL)
   aegis sandbox <repo>             Disposable per-repo container, model-endpoints-only egress
   aegis promote <repo>             Copy an evaluated sandbox repo into code/, then remove it
-  aegis net connect [network]      Join an internal network (alias: aegis connect)
-  aegis net disconnect [network]   Leave it (alias: aegis disconnect)
+  aegis net connect [network]      Join an internal network
+  aegis net disconnect [network]   Leave it
   aegis env list [--remote <lang>] Languages, versions and tools (or versions to add)
-  aegis add environment <lang> [version...]
+  aegis env add <lang> [version...]
                                    Add a language: java, dotnet, node, go, python, cpp
-  aegis remove environment <lang> [version]
-                                   Remove a language or one of its versions
-  aegis add tool <name>            Add an opt-in CLI: gh, az, railway, chromium
-  aegis remove tool <name>         Take it out of the image again
+  aegis env rm <lang> [version]    Remove a language or one of its versions
+  aegis tool add <name>            Add an opt-in CLI: gh, az, railway, chromium
+  aegis tool rm <name>             Take it out of the image again
   aegis profile use <path|name>    Store and apply the OpenCode provider profile
-  aegis profile show|clear         Show the stored profile, or remove it
+  aegis profile show|rm            Show the stored profile, or remove it
   aegis secret edit <name>         Change one secret's value in a RAM-only editor
   aegis vault forget               Clear the cached vault passphrase
   aegis vault cache status         Whether a vault passphrase is cached
@@ -322,16 +363,16 @@ function helpText(state) {
   if (state === "expired") return UNLICENSED + EXPIRED_APPENDIX;
   return UNLICENSED;
 }
-function run2(args) {
+function run3(args) {
   process.stdout.write(helpText(args[0] ?? "none"));
   return 0;
 }
 
-// src/commands/license.ts
-var license_exports = {};
-__export(license_exports, {
+// src/commands/license-report.ts
+var license_report_exports = {};
+__export(license_report_exports, {
   maskReport: () => maskReport,
-  run: () => run3
+  run: () => run4
 });
 var import_node_fs2 = require("node:fs");
 
@@ -344,7 +385,7 @@ function maskId(id) {
   return `${prefix}****${v.slice(-4)}`;
 }
 
-// src/commands/license.ts
+// src/commands/license-report.ts
 var MASKED_FIELDS = ["license_id:", "activation:"];
 function maskReport(report, showId = false) {
   if (showId) return report;
@@ -356,7 +397,7 @@ function maskReport(report, showId = false) {
     return field2 + " ".repeat(pad2) + maskId(value.trim());
   }).join("\n");
 }
-function run3(args) {
+function run4(args) {
   const showId = args.includes("--show-id");
   let input = "";
   try {
@@ -370,7 +411,7 @@ function run3(args) {
 // src/commands/status.ts
 var status_exports = {};
 __export(status_exports, {
-  run: () => run4,
+  run: () => run5,
   serviceRows: () => serviceRows,
   statusText: () => statusText,
   tildify: () => tildify2,
@@ -459,7 +500,7 @@ function statusText(input, st = styleFor({ isTTY: false })) {
   return out.join("\n") + "\n";
 }
 var read2 = (file) => file && (0, import_node_fs3.existsSync)(file) ? (0, import_node_fs3.readFileSync)(file, "utf8") : "";
-function run4(args) {
+function run5(args) {
   const o = {};
   for (let i = 0; i < args.length; i += 2) {
     const k = args[i];
@@ -488,7 +529,7 @@ function run4(args) {
 var secret_list_exports = {};
 __export(secret_list_exports, {
   parseVault: () => parseVault,
-  run: () => run5,
+  run: () => run6,
   secretListText: () => secretListText
 });
 var import_node_fs4 = require("node:fs");
@@ -523,7 +564,7 @@ function secretListText(v, vault, st) {
   const out = [title(`Vault ${vault}`, summary, st), st.dim("  read-only view: names and state only, never values"), ""];
   out.push(section("Secrets", st, "keys/"));
   if (v.secrets.length === 0) {
-    out.push("  (empty)", "", hints([["aegis secret put <name>", "seal a token"], ["aegis ssh new <name> --host <host>", "create an SSH key"]], st), "");
+    out.push("  (empty)", "", hints([["aegis secret add <name>", "seal a token"], ["aegis ssh add <name> --host <host>", "create an SSH key"]], st), "");
   } else {
     out.push(table(
       ["NAME", "KIND", "AT REST", "DETAILS"],
@@ -532,15 +573,15 @@ function secretListText(v, vault, st) {
     ), "");
     if (clear.length > 0) out.push(st.warn(`  ${count(clear.length, "secret")} stored without encryption (written before sealing existed).`), "");
   }
+  if (v.legacy) out.push(st.dim("  legacy-* = stored before kinds existed; keeps working as is (new secrets are stored kinded)."), "");
   out.push(section("Data", st, "data/ (not secret)"));
   out.push(...v.data.length === 0 ? ["  (empty)"] : v.data.map((d) => `  ${d}/`), "");
   const next = [];
-  if (v.legacy) next.push(["aegis secret migrate-kinds", "rename legacy namespaces"]);
-  next.push(["aegis secret put <name>", "seal a new secret"], ["aegis secret rm <name>", "delete one"]);
+  next.push(["aegis secret add <name>", "seal a new secret"], ["aegis secret rm <name>", "delete one"]);
   out.push(hints(next, st), "");
   return out.join("\n");
 }
-function run5(args) {
+function run6(args) {
   const o = parseFlags("secret-list", args);
   if (!o) return 2;
   const listing = o.listing && (0, import_node_fs4.existsSync)(o.listing) ? (0, import_node_fs4.readFileSync)(o.listing, "utf8") : "";
@@ -551,7 +592,7 @@ function run5(args) {
 // src/commands/ssh-list.ts
 var ssh_list_exports = {};
 __export(ssh_list_exports, {
-  run: () => run6,
+  run: () => run7,
   sshKeys: () => sshKeys,
   sshListText: () => sshListText
 });
@@ -573,7 +614,7 @@ function sshListText(keys, st) {
       "  No SSH keys in the vault.",
       "",
       hints([
-        ["aegis ssh new <name> --host <host> [--port <p>]", "create a key for a server"],
+        ["aegis ssh add <name> --host <host> [--port <p>]", "create a key for a server"],
         ["aegis ssh import <name> --from <key> --host <host>", "bring an existing key"]
       ], st),
       ""
@@ -588,16 +629,16 @@ function sshListText(keys, st) {
     table(["KEY", "KIND", "SERVER"], rows, st),
     ""
   ];
+  if (keys.some((k) => k.kind === "legacy")) out.splice(out.length - 1, 0, st.dim("  legacy = a key stored before kinds existed; it keeps working as is."));
   const unset = keys.filter((k) => k.server === void 0);
   const next = [];
   if (unset.length > 0) next.push([`aegis ssh set ${unset[0].name} --host <host> [--port <p>]`, "open a server for that key"]);
-  if (keys.some((k) => k.kind === "legacy")) next.push(["aegis secret migrate-kinds", "rename legacy namespaces"]);
   next.push(["aegis shell --secret <key>", "use a key for one session"]);
   out.push(hints(next, st), "");
   return out.join("\n");
 }
 var read3 = (f) => f && (0, import_node_fs5.existsSync)(f) ? (0, import_node_fs5.readFileSync)(f, "utf8") : "";
-function run6(args) {
+function run7(args) {
   const o = parseFlags("ssh-list", args);
   if (!o) return 2;
   process.stdout.write(sshListText(sshKeys(read3(o.keys), read3(o.servers)), styleFor()));
@@ -608,7 +649,7 @@ function run6(args) {
 var suggest_exports = {};
 __export(suggest_exports, {
   TOP_LEVEL_COMMANDS: () => TOP_LEVEL_COMMANDS,
-  run: () => run7,
+  run: () => run8,
   suggestCommand: () => suggestCommand
 });
 
@@ -638,10 +679,9 @@ var TOP_LEVEL_COMMANDS = [
   "volume",
   "image",
   "env",
-  "add",
-  "remove",
-  "connect",
-  "disconnect",
+  "tool",
+  "net",
+  "allow",
   "stop",
   "down",
   "status",
@@ -674,7 +714,7 @@ function suggestCommand(typo, commands = TOP_LEVEL_COMMANDS) {
   }
   return bestDistance <= 2 ? best : void 0;
 }
-function run7(args) {
+function run8(args) {
   const guess = suggestCommand(args[0] ?? "");
   if (guess) process.stdout.write(`${guess}
 `);
@@ -684,7 +724,7 @@ function run7(args) {
 // src/commands/telemetry.ts
 var telemetry_exports = {};
 __export(telemetry_exports, {
-  run: () => run8
+  run: () => run9
 });
 var import_node_fs7 = require("node:fs");
 
@@ -710,8 +750,6 @@ var SINGLE_COMMANDS = [
   "audit",
   "install",
   "update",
-  "connect",
-  "disconnect",
   "backup",
   "restore",
   "export",
@@ -722,14 +760,17 @@ var GROUP_COMMANDS = {
   // the rest are aliases of the same verbs under 'license'.
   account: ["license", "activate", "renew", "heartbeat", "retire"],
   license: ["show", "activate", "renew", "heartbeat", "retire"],
-  env: ["list", "rebuild"],
-  secret: ["list", "show", "put", "rm"],
-  allow: ["list", "add", "remove", "reload", "denied", "test"],
-  add: ["environment", "tool"],
+  // `aegis <noun> <verb>` (src/lib/commands.ts): the launcher normalizes old
+  // spellings BEFORE telemetry, so only canonical names are ever counted.
+  env: ["list", "add", "rm", "rebuild"],
+  tool: ["list", "add", "rm"],
+  secret: ["list", "show", "add", "rm"],
+  ssh: ["list", "show", "add", "import", "set", "rm"],
+  allow: ["list", "add", "rm", "reload", "denied", "test"],
+  net: ["connect", "disconnect"],
   // `build windows|clean` was removed from the CLI (2026-12); the names stay
   // in the vocabulary so the collector's series do not change shape.
-  build: ["windows", "clean"],
-  remove: ["environment", "tool"]
+  build: ["windows", "clean"]
 };
 var KNOWN_LANGUAGES = ["java", "dotnet", "node", "go", "python", "cpp"];
 var VERSION_RE = /^[A-Za-z0-9._+-]{1,40}$/;
@@ -1049,7 +1090,7 @@ async function main(argv) {
   process.stderr.write("usage: aegis-core telemetry send|status|enable|disable\n");
   return 2;
 }
-async function run8(args) {
+async function run9(args) {
   try {
     return await main(args);
   } catch {
@@ -1060,7 +1101,7 @@ async function run8(args) {
 // src/commands/version.ts
 var version_exports = {};
 __export(version_exports, {
-  run: () => run9,
+  run: () => run10,
   versionText: () => versionText
 });
 
@@ -1116,7 +1157,7 @@ var FLAGS = {
   "--keys-file": "keysFile",
   "--license-js": "licenseJs"
 };
-function run9(args) {
+function run10(args) {
   const inputs = {};
   for (let i = 0; i < args.length; i += 2) {
     const key = FLAGS[args[i]];
@@ -1140,11 +1181,12 @@ function run9(args) {
 
 // src/main.ts
 var COMMANDS = {
+  canonical: canonical_exports,
   "allow-list": allow_list_exports,
   "secret-list": secret_list_exports,
   "ssh-list": ssh_list_exports,
   help: help_exports,
-  "license-report": license_exports,
+  "license-report": license_report_exports,
   status: status_exports,
   suggest: suggest_exports,
   telemetry: telemetry_exports,

@@ -318,7 +318,7 @@ async function rotateCredentialIfNeeded(apiUrl, credentialFile, credential, pars
 // seat was revoked, rotated out, or never existed is the service's knowledge
 // (SEC-17 keeps those indistinguishable), so the remedy is the same and the
 // message names no cause: re-activate.
-// Same rule as src/lib/mask.ts (kept in sync by test/ts/license.test.ts):
+// Same rule as src/lib/mask.ts (kept in sync by test/ts/license-report.test.ts):
 // short type prefix + last 4 characters.
 function maskId(id) {
     const v = String(id || '').trim();
