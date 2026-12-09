@@ -103,17 +103,6 @@
 #                          validated the same way
 #                          as `shell`/`export` (relative, no "..", no symlink
 #                          escape).
-#   build windows <code>/<path>/<file>.iss
-#                          Compile an Inno Setup script into a Windows installer
-#                          in a throwaway container (Wine + official Inno Setup,
-#                          image aegis-build-windows, built locally on first
-#                          use): --network none, read-only rootfs, uid 1000, no
-#                          capabilities, and ONLY the project root
-#                          (code/<Cliente>/<repo>)
-#                          mounted via volume-subpath (Docker Engine 26+). The
-#                          .exe lands in Output/ next to the .iss, inside the
-#                          volume; take it out with `aegis export` (T25).
-#   build clean            Remove the aegis-build-windows image(s).
 #   help                   Show this text.
 #
 # Environment:
@@ -182,15 +171,6 @@
 #                           Folder `aegis install` copies the sandbox FROM.
 #                           Default: next to the fetched bundle's workstation
 #                           folder.
-#   AEGIS_BUILD_WINDOWS_DIR Folder holding the build-windows Dockerfile (T25).
-#                           Priority: this explicit value > an installed copy
-#                           (AEGIS_BUILD_WINDOWS_INSTALL_DIR).
-#   AEGIS_BUILD_WINDOWS_INSTALL_DIR
-#                           Where `aegis install` puts it, OUTSIDE every mount.
-#                           Default: $HOME/.aegis/build-windows-install.
-#   AEGIS_INSTALL_BUILD_WINDOWS_SOURCE
-#                           Folder `aegis install` copies it FROM. Default:
-#                           next to the fetched bundle's workstation folder.
 #   AEGIS_SANDBOX_RUNTIME   OCI runtime for the sandbox container. Default: runc.
 #                           `aegis sandbox --gvisor` sets it to runsc, but only
 #                           after a fail-closed preflight proves this daemon has
@@ -348,27 +328,6 @@ fi
 
 SANDBOX_COMPOSE_FILE="${AEGIS_SANDBOX_DIR%/}/.devcontainer/docker-compose.yml"
 SANDBOX_SERVICE="dev"
-
-# --- T25: `aegis build windows` (Inno Setup under Wine, a throwaway container) ---
-# The host BUILDS this image (`docker build` of templates/build-windows), so its
-# Dockerfile is configuration the host executes: same priority and the same
-# T18/T10 reasoning as the sandbox template — an explicit AEGIS_BUILD_WINDOWS_DIR
-# wins, then the copy `aegis install` puts OUTSIDE every mount.
-AEGIS_BUILD_WINDOWS_INSTALL_DIR="${AEGIS_BUILD_WINDOWS_INSTALL_DIR:-$HOME/.aegis/build-windows-install}"
-
-if [[ -n "${AEGIS_BUILD_WINDOWS_DIR:-}" ]]; then
-    AEGIS_BUILD_WINDOWS_SOURCE="explicit (AEGIS_BUILD_WINDOWS_DIR)"
-elif [[ -f "${AEGIS_BUILD_WINDOWS_INSTALL_DIR%/}/Dockerfile" ]]; then
-    AEGIS_BUILD_WINDOWS_DIR="${AEGIS_BUILD_WINDOWS_INSTALL_DIR%/}"
-    AEGIS_BUILD_WINDOWS_SOURCE="installed"
-else
-    AEGIS_BUILD_WINDOWS_DIR="${AEGIS_BUILD_WINDOWS_INSTALL_DIR%/}"
-    AEGIS_BUILD_WINDOWS_SOURCE="not installed"
-fi
-
-BUILD_WINDOWS_IMAGE_REPO="aegis-build-windows"
-# --mount ...,volume-subpath= exists from Docker Engine 26 (API 1.45) on.
-BUILD_WINDOWS_MIN_ENGINE=26
 
 # --- T20: backup/restore/export/import ------------------------------------
 # See docker-compose.yml's single "code-data" volume and
@@ -890,6 +849,9 @@ LICENSE_JS="${SCRIPT_DIR%/}/aegis-license.js"
 ACTIVATE_JS="${AEGIS_ACTIVATE_JS:-${SCRIPT_DIR%/}/aegis-activate.js}"
 LICENSE_API_JS="${AEGIS_LICENSE_API_JS:-${SCRIPT_DIR%/}/aegis-license-api.js}"
 TELEMETRY_JS="${SCRIPT_DIR%/}/aegis-telemetry.js"
+# launcher-ts-migration: the TypeScript side of the launcher, compiled from
+# src/ by scripts/build-core.sh into one file shipped next to this script.
+CORE_JS="${SCRIPT_DIR%/}/aegis-core.js"
 
 # --- T38: persistent personal profile ---------------------------------------
 # The chosen OpenCode provider profile is stored INSIDE the single code volume —
@@ -1977,7 +1939,7 @@ resolve_workspace_path() {
 # holds the repositories under code/ inside it). "memories" is refused with
 # a migration pointer instead of silently resolving. The subpath printed
 # always starts with code/, because every consumer mounts the VOLUME ROOT
-# (check_no_symlink_escape, export/import, build windows volume-subpath) and
+# (check_no_symlink_escape, export/import) and
 # reaches the data through /data/code/....
 resolve_data_path() {
     local rel="${1:-}"
@@ -6609,62 +6571,6 @@ install_sandbox_template() {
     return 0
 }
 
-# T25 — the build-windows sibling of install_sandbox_template above, same shape
-# and same reasons: `aegis build windows` runs `docker build` on this folder, so
-# the copy the host builds from must live outside every mount. A missing source
-# is not an error (a host with no checkout has none).
-install_build_windows_template() {
-    local dry_run="$1" force="$2"
-    local src="${AEGIS_INSTALL_BUILD_WINDOWS_SOURCE:-}"
-    local dst="${AEGIS_BUILD_WINDOWS_INSTALL_DIR%/}"
-    local src_native dst_native
-    src_native="$(_to_native_path "$src")"
-    dst_native="$(_to_native_path "$dst")"
-
-    if [[ ! -f "${src_native}/Dockerfile" ]]; then
-        log "build-windows: no template at ${src} — skipping (nothing to install there)."
-        return 0
-    fi
-    if [[ "${src_native}" == "${dst_native}" ]]; then
-        err "build-windows source and destination are the same folder (${dst}) — nothing to copy."
-        return 1
-    fi
-    local probe
-    probe="$(dirname "${dst_native%/}")"
-    if [[ "${force}" != "1" ]] && git -C "${probe}" rev-parse --show-toplevel >/dev/null 2>&1; then
-        err "the build-windows destination is inside a git working tree:"
-        err "  $(git -C "${probe}" rev-parse --show-toplevel 2>/dev/null)"
-        err "installing there would replace that checkout. Pass --force if it is deliberate."
-        return 1
-    fi
-    if [[ "${dry_run}" == "1" ]]; then
-        log "dry run: the build-windows template would be copied to ${dst}."
-        return 0
-    fi
-
-    mkdir -p "$(dirname "${dst_native}")"
-    if [[ -d "${dst_native}" ]]; then
-        local backup="${dst_native%/}.bak-$(date -u +%Y%m%dT%H%M%SZ)"
-        log "previous build-windows install backed up to: ${backup}"
-        mv "${dst_native}" "${backup}"
-    fi
-    cp -R "${src_native}" "${dst_native}"
-
-    local missing=0 f
-    for f in Dockerfile entrypoint.sh; do
-        if [[ ! -e "${dst_native}/${f}" ]]; then
-            err "the build-windows copy is missing: ${f}"
-            missing=1
-        fi
-    done
-    if [[ "${missing}" != "0" ]]; then
-        err "build-windows install incomplete — the previous copy is in the backup printed above."
-        return 1
-    fi
-    log "build-windows template installed: ${dst} (the host builds from this copy from now on)."
-    return 0
-}
-
 # Full-length sha256 of a file, with the same portable fallbacks as
 # _sandbox_hash (Git Bash ships shasum). The GNU branch hashes via stdin
 # (sha256_file) so a backslash path can't poison the hash line with the
@@ -6929,10 +6835,9 @@ cmd_install() {
         _client_fetch_registry_bundle || exit 1
         src="$AEGIS_INSTALL_FETCHED_SRC"
     fi
-    # The bundle keeps the sandbox and build-windows templates next to the
-    # workstation one; an explicit override still wins for either.
+    # The bundle keeps the sandbox template next to the workstation one; an
+    # explicit override still wins.
     AEGIS_INSTALL_SANDBOX_SOURCE="${AEGIS_INSTALL_SANDBOX_SOURCE:-$(dirname "$src")/sandbox}"
-    AEGIS_INSTALL_BUILD_WINDOWS_SOURCE="${AEGIS_INSTALL_BUILD_WINDOWS_SOURCE:-$(dirname "$src")/build-windows}"
     local dst="${AEGIS_INSTALL_DIR%/}"
     local src_native dst_native
     src_native="$(_to_native_path "$src")"
@@ -6992,7 +6897,6 @@ cmd_install() {
             log "dry run: a fresh install would also create $(tildify "$AEGIS_ENV_FILE") with every tool off."
         fi
         install_sandbox_template "1" "${force}" || exit 1
-        install_build_windows_template "1" "${force}" || exit 1
         log "dry run: nothing was copied."
         return 0
     fi
@@ -7047,8 +6951,8 @@ cmd_install() {
     fi
 
     # Client-redesign L2/T2.1-T2.2: the templates no longer install here. Their
-    # sources persist so the first `aegis sandbox` / `aegis build windows` can
-    # install them lazily — inside the installed copy (the fetched bundle tmp is
+    # sources persist so the first `aegis sandbox` can
+    # install it lazily — inside the installed copy (the fetched bundle tmp is
     # removed by the EXIT trap), so they are staged with it. The paths recorded
     # are the FINAL ones.
     local lazy_src="${dst_native%/}/template-sources"
@@ -7056,11 +6960,8 @@ cmd_install() {
     mkdir -p "${stage}/template-sources"
     [[ -f "$(_to_native_path "${AEGIS_INSTALL_SANDBOX_SOURCE:-}")/.devcontainer/docker-compose.yml" ]] \
         && cp -R "$(_to_native_path "${AEGIS_INSTALL_SANDBOX_SOURCE}")" "${stage}/template-sources/sandbox"
-    [[ -f "$(_to_native_path "${AEGIS_INSTALL_BUILD_WINDOWS_SOURCE:-}")/Dockerfile" ]] \
-        && cp -R "$(_to_native_path "${AEGIS_INSTALL_BUILD_WINDOWS_SOURCE}")" "${stage}/template-sources/build-windows"
     {
         printf 'AEGIS_INSTALL_SANDBOX_SOURCE=%q\n' "${lazy_src}/sandbox"
-        printf 'AEGIS_INSTALL_BUILD_WINDOWS_SOURCE=%q\n' "${lazy_src}/build-windows"
     } > "$(_to_native_path "${stage}/template-sources.env")" 2>/dev/null || {
         rm -rf "${stage}"
         err "could not persist the template sources — nothing was changed."
@@ -7174,7 +7075,7 @@ cmd_install() {
             ;;
     esac
 
-    log "the sandbox and build-windows templates install on first use (aegis sandbox / aegis build windows)."
+    log "the sandbox template installs on first use (aegis sandbox)."
 
     # Client-redesign L4.2: the journey ends pointing at the next command.
     # `aegis up` pulls and verifies the signed image by itself — install never
@@ -7227,44 +7128,6 @@ ensure_sandbox_template() {
     export AEGIS_INSTALL_SANDBOX_SOURCE="$src"
     install_sandbox_template "0" "0" || {
         err "cannot install the sandbox template — 'aegis sandbox' cannot continue."
-        return 1
-    }
-    return 0
-}
-
-ensure_build_windows_template() {
-    # An explicitly configured AEGIS_BUILD_WINDOWS_DIR is the user's own
-    # choice — nothing to install, nothing to touch.
-    [[ "${AEGIS_BUILD_WINDOWS_SOURCE:-}" == explicit* ]] && return 0
-    local dst_native
-    dst_native="$(_to_native_path "${AEGIS_BUILD_WINDOWS_INSTALL_DIR%/}")"
-    [[ -f "${dst_native}/Dockerfile" ]] && return 0
-    local src="${AEGIS_INSTALL_BUILD_WINDOWS_SOURCE:-}"
-    local sources_file
-    if [[ -z "$src" ]]; then
-        for sources_file in \
-            "$(_to_native_path "${AEGIS_INSTALL_DIR%/}/template-sources.env")" \
-            "$(_to_native_path "${AEGIS_WORKSTATION_DIR%/}/template-sources.env")"; do
-            if [[ -f "$sources_file" ]]; then
-                # shellcheck disable=SC1090
-                src="$(. "$sources_file"; printf '%s' "${AEGIS_INSTALL_BUILD_WINDOWS_SOURCE:-}")"
-                [[ -n "$src" ]] && break
-            fi
-        done
-    fi
-    if [[ -z "$src" && -f "$sources_file" ]]; then
-        # shellcheck disable=SC1090
-        src="$(. "$sources_file"; printf '%s' "${AEGIS_INSTALL_BUILD_WINDOWS_SOURCE:-}")"
-    fi
-    if [[ -z "$src" || ! -f "$(_to_native_path "$src")/Dockerfile" ]]; then
-        err "the build-windows template is not installed and its source is unknown."
-        err "run 'aegis install' (or 'aegis update') to fetch the bundle that carries it, then retry."
-        return 1
-    fi
-    log "first run: installing the build-windows template..."
-    export AEGIS_INSTALL_BUILD_WINDOWS_SOURCE="$src"
-    install_build_windows_template "0" "0" || {
-        err "cannot install the build-windows template — 'aegis build windows' cannot continue."
         return 1
     }
     return 0
@@ -8102,32 +7965,11 @@ cmd_import() {
     log "imported to: /workspace/$rel"
 }
 
-# ---------------------------------------------------------------------------
-# T25 — aegis build windows|clean (phase 1: Inno Setup under Wine)
-# ---------------------------------------------------------------------------
-# The host compiles a .iss that lives in a data volume, in a throwaway container
-# that sees ONLY that project's root (volume-subpath), has no network, a
-# read-only rootfs, uid 1000 and no capabilities. The installer lands in
-# Output/ next to the .iss, inside the volume; `aegis export` takes it out.
-# Never launched from inside the workstation (it has no docker.sock).
-
-# The image tag names the Inno version (from the Dockerfile's ARG) AND a short
-# hash of the template, so an `aegis update` that changes the Dockerfile or the
-# entrypoint builds a new image instead of silently reusing a stale one.
-build_windows_image() {
-    local dir="${AEGIS_BUILD_WINDOWS_DIR%/}" version hash
-    version="$(sed -n 's/^ARG INNO_VERSION=\([0-9][0-9A-Za-z.]*\)[[:space:]]*$/\1/p' "${dir}/Dockerfile" 2>/dev/null | head -n 1)"
-    if command -v sha256sum >/dev/null 2>&1; then
-        hash="$(cat "${dir}/Dockerfile" "${dir}/entrypoint.sh" 2>/dev/null | sha256sum | cut -c1-12)"
-    else
-        hash="$(cat "${dir}/Dockerfile" "${dir}/entrypoint.sh" 2>/dev/null | shasum -a 256 | cut -c1-12)"
-    fi
-    printf '%s:inno-%s-%s\n' "$BUILD_WINDOWS_IMAGE_REPO" "${version:-unknown}" "$hash"
-}
-
-# volume-subpath needs Docker Engine 26+. `docker version` reports the SERVER
-# (engine) version, which is the one that matters here — not the client's.
+# volume-subpath needs Docker Engine 26+ (API 1.45). `docker version` reports
+# the SERVER (engine) version, which is the one that matters here — not the
+# client's. Used by `aegis backup` (it mounts only code/ of the volume).
 # Usage: require_volume_subpath_engine <command> <what it mounts>
+VOLUME_SUBPATH_MIN_ENGINE=26
 require_volume_subpath_engine() {
     local what="$1" mounts="$2" version major
     version="$(docker version --format '{{.Server.Version}}' 2>/dev/null || true)"
@@ -8136,145 +7978,11 @@ require_volume_subpath_engine() {
         exit 1
     fi
     major="${version%%.*}"
-    if [[ ! "$major" =~ ^[0-9]+$ ]] || (( major < BUILD_WINDOWS_MIN_ENGINE )); then
-        err "Docker Engine ${version} es demasiado antiguo: '${what}' necesita Docker Engine ${BUILD_WINDOWS_MIN_ENGINE} o superior"
+    if [[ ! "$major" =~ ^[0-9]+$ ]] || (( major < VOLUME_SUBPATH_MIN_ENGINE )); then
+        err "Docker Engine ${version} es demasiado antiguo: '${what}' necesita Docker Engine ${VOLUME_SUBPATH_MIN_ENGINE} o superior"
         err "(${mounts} con volume-subpath, que no existe antes de la 26). Actualiza Docker Desktop y reintenta."
         exit 1
     fi
-}
-
-require_build_windows_engine() {
-    require_volume_subpath_engine "aegis build windows" "monta solo la raíz del proyecto"
-}
-
-ensure_build_windows_image() {
-    local image="$1" dir="${AEGIS_BUILD_WINDOWS_DIR%/}"
-    if docker image inspect "$image" >/dev/null 2>&1; then
-        return 0
-    fi
-    if [[ ! -f "${dir}/Dockerfile" || ! -f "${dir}/entrypoint.sh" ]]; then
-        err "the build-windows template is missing at ${dir} (${AEGIS_BUILD_WINDOWS_SOURCE})."
-        err "run 'aegis install' (or set AEGIS_BUILD_WINDOWS_DIR to the folder that holds its Dockerfile)."
-        exit 1
-    fi
-    log "building ${image} once (Debian + Wine + Inno Setup; needs the network, takes a few minutes)..."
-    if ! docker build -t "$image" "$(_to_native_path "$dir")"; then
-        err "the build-windows image could not be built; nothing was compiled."
-        exit 1
-    fi
-}
-
-cmd_build_windows() {
-    local usage="usage: aegis build windows <code>/<path>/<file>.iss"
-    local rel=""
-    while [[ $# -gt 0 ]]; do
-        case "$1" in
-            -*) err "unknown option for 'aegis build windows': $1"; exit 2 ;;
-            *)
-                [[ -z "$rel" ]] || { err "$usage"; exit 2; }
-                rel="$1"; shift ;;
-        esac
-    done
-    [[ -n "$rel" ]] || { err "$usage"; exit 2; }
-    case "$rel" in
-        *.iss|*.ISS) ;;
-        *) err "not an Inno Setup script (expected a .iss file): $rel"; err "$usage"; exit 2 ;;
-    esac
-
-    local vol sub resolved
-    # Plain assignment, never piped into `read` (see cmd_export).
-    resolved="$(resolve_data_path "$rel")" || exit 1
-    read -r vol sub <<<"$resolved"
-
-    # The project root is code/<Cliente>/<repo>: the only folder the build
-    # container gets to see. single-code-volume: sub always starts with code/
-    # (the volume root is the whole /workspace), so that head is dropped and
-    # the project-root math stays on the segments after it.
-    local need=2
-    local -a segs=()
-    local seg
-    IFS='/' read -r -a segs <<<"$sub"
-    segs=("${segs[@]:1}")
-    for seg in "${segs[@]}"; do
-        # Empty or "." segments would make the project root ambiguous; a comma
-        # or a quote would break --mount's CSV syntax.
-        case "$seg" in
-            ""|.|*,*|*\"*)
-                err "invalid path segment '${seg}' in: $rel"
-                exit 1 ;;
-        esac
-    done
-    if (( ${#segs[@]} <= need )); then
-        err "the .iss must live inside a project: code/<Cliente>/<repo>/.../<file>.iss (got: $rel)"
-        exit 2
-    fi
-    local root iss_rel
-    root="$(IFS='/'; printf '%s' "${segs[*]:0:need}")"
-    iss_rel="$(IFS='/'; printf '%s' "${segs[*]:need}")"
-
-    # Client-redesign T2.2: the template installs lazily at first use — after
-    # argument validation, before anything touches docker.
-    ensure_build_windows_template || exit 1
-
-    require_build_windows_engine
-    local image
-    image="$(build_windows_image)"
-    ensure_build_windows_image "$image"
-
-    log "compiling ${rel} (project code/${root} only; --network none, read-only, uid 1000)."
-    local rc=0
-    # /tmp holds the whole Wine prefix: Wine 10 copies real PE DLLs for both
-    # system32 and syswow64, ~1.4 GB measured on the host (T25.4, 2026-10-08);
-    # 1g filled up mid-wineboot. tmpfs only uses the RAM it actually fills.
-    MSYS_NO_PATHCONV=1 docker run --rm --network none --read-only \
-        --user 1000:1000 --cap-drop ALL --security-opt no-new-privileges \
-        --tmpfs /tmp:rw,exec,size=3g \
-        --mount "type=volume,src=${vol},dst=/src,volume-subpath=${root}" \
-        "$image" "$iss_rel" || rc=$?
-    if [[ "$rc" -ne 0 ]]; then
-        err "the build failed (exit ${rc}); nothing to export."
-        exit "$rc"
-    fi
-
-    local out_dir
-    out_dir="$(dirname "$iss_rel")"
-    if [[ "$out_dir" == "." ]]; then
-        out_dir="code/${root}/Output"
-    else
-        out_dir="code/${root}/${out_dir}/Output"
-    fi
-    log "done. The installer is in /workspace/${out_dir} (unless the .iss sets its own OutputDir)."
-    log "take it out with: aegis export ${out_dir}"
-}
-
-# Removes every aegis-build-windows image (all tags: the tag changes with the
-# template). Nothing to remove is not an error.
-cmd_build_clean() {
-    [[ $# -eq 0 ]] || { err "usage: aegis build clean"; exit 2; }
-    local -a images=()
-    local line
-    while IFS= read -r line; do
-        [[ -n "$line" && "$line" != *"<none>"* ]] && images+=("$line")
-    done < <(docker image ls --format '{{.Repository}}:{{.Tag}}' "$BUILD_WINDOWS_IMAGE_REPO" 2>/dev/null || true)
-    if [[ "${#images[@]}" -eq 0 ]]; then
-        log "no ${BUILD_WINDOWS_IMAGE_REPO} image to remove."
-        return 0
-    fi
-    local rm_rc=0
-    pg_spin_start "removing ${#images[@]} image(s)"
-    docker image rm "${images[@]}" >/dev/null || rm_rc=$?
-    pg_spin_stop
-    [[ "$rm_rc" -eq 0 ]] || exit "$rm_rc"
-    log "removed: ${images[*]}"
-}
-
-cmd_build() {
-    local verb="${1:-}"
-    case "$verb" in
-        windows) shift; cmd_build_windows "$@" ;;
-        clean) shift; cmd_build_clean "$@" ;;
-        *) err "usage: aegis build windows <code>/<path>/<file>.iss | aegis build clean"; exit 2 ;;
-    esac
 }
 
 # ---------------------------------------------------------------------------
@@ -9354,8 +9062,6 @@ Advanced commands:
   aegis vault cache status         Whether a vault passphrase is cached
   aegis volume migrate-to-vault    Move the agent-state volumes into the encrypted vault
   aegis image verify [--tag <tag>] Prove the local image was signed by this project's CI
-  aegis build windows <path>.iss   Compile an Inno Setup script in a throwaway Wine container
-  aegis build clean                Remove the build-windows image
   aegis telemetry status           Whether it is on, where it goes (never the token)
   aegis telemetry on               Turn it on: sends to Vangen's fixed collector
   aegis telemetry off              Turn it off and forget the token
@@ -10082,10 +9788,16 @@ main() {
         restore) cmd_restore "$@" ;;
         export) cmd_export "$@" ;;
         import) cmd_import "$@" ;;
-        build) cmd_build "$@" ;;
         help|-h|--help) cmd_help ;;
         *)
             err "unknown command: $sub"
+            if [[ "$sub" == "build" ]]; then
+                # T25 `aegis build windows` was removed (2026-12); its isolated
+                # Inno Setup + Wine recipe lives on, standalone.
+                err "'aegis build windows' was removed. The Inno Setup + Wine recipe now lives in the"
+                err "aegis-workstation repository: recipes/inno-setup-wine/build.sh (plain docker, CI-friendly)."
+                exit 2
+            fi
             local _guess
             _guess="$(suggest_command "$sub")"
             [[ -n "$_guess" ]] && err "did you mean: aegis ${_guess}?"
@@ -10095,30 +9807,14 @@ main() {
     esac
 }
 
-# The closest top-level command to a mistyped one, or nothing. A typo that
-# starts with a real command ("envarioment" -> env) wins; otherwise the
-# smallest edit distance, at most 2 ("stauts" -> status).
+# The closest top-level command to a mistyped one, or nothing. Migrated to
+# TypeScript (src/commands/suggest.ts, launcher-ts-migration T2): the logic
+# lives in aegis-core.js next to this launcher. No node or no aegis-core.js
+# just means no suggestion; the unknown-command error stands on its own.
 suggest_command() {
-    local typo="$1"
-    [[ ${#typo} -ge 3 ]] || return 0
-    printf '%s\n' up shell herdr sandbox promote license account volume image env add remove \
-        connect disconnect stop down status install update secret ssh vault profile telemetry \
-        version backup restore export import build help |
-    awk -v t="$typo" '
-        function dist(a, b,   i, j, la, lb, d, c, x, y, z) {
-            la = length(a); lb = length(b)
-            for (i = 0; i <= la; i++) d[i, 0] = i
-            for (j = 0; j <= lb; j++) d[0, j] = j
-            for (i = 1; i <= la; i++) for (j = 1; j <= lb; j++) {
-                c = (substr(a, i, 1) == substr(b, j, 1)) ? 0 : 1
-                x = d[i-1, j] + 1; y = d[i, j-1] + 1; z = d[i-1, j-1] + c
-                d[i, j] = (x < y ? (x < z ? x : z) : (y < z ? y : z))
-            }
-            return d[la, lb]
-        }
-        length($0) >= 3 && index(t, $0) == 1 && length($0) > plen { pref = $0; plen = length($0) }
-        { k = dist(t, $0); if (best == "" || k < bestd) { best = $0; bestd = k } }
-        END { if (pref != "") print pref; else if (bestd <= 2) print best }'
+    command -v node >/dev/null 2>&1 || return 0
+    [[ -f "$CORE_JS" ]] || return 0
+    node "$(_to_native_path "$CORE_JS")" suggest "$1" 2>/dev/null || true
 }
 
 # ---------------------------------------------------------------------------
