@@ -72,8 +72,8 @@ aegis update --verbose
 ```bash
 aegis up                              # Start workstation
 aegis shell code/my-project           # Open shell in project
-aegis add environment python 3.12     # Install Python 3.12
-aegis add tool gh                     # Add GitHub CLI
+aegis env add python 3.12     # Install Python 3.12
+aegis tool add gh                     # Add GitHub CLI
 ```
 
 ## Documentation
