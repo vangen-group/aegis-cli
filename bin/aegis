@@ -7132,44 +7132,44 @@ ensure_sandbox_template() {
     return 0
 }
 
+# `aegis status`: docker runs here (compose needs its exact env and files) and
+# hands machine-readable output to src/commands/status.ts, which decides what
+# is shown (launcher-ts-migration T3): service, state, health, CPU and memory
+# by name; no container ids, commands, image references or port bindings; home
+# paths as ~. Status output ends up in screenshots and tickets.
 cmd_status() {
-    log "configuration: ${AEGIS_WORKSTATION_DIR} (${AEGIS_CONFIG_SOURCE})"
-    compose ps
-    echo
-    local ids
-    ids="$(compose ps -q || true)"
+    if ! command -v node >/dev/null 2>&1 || [[ ! -f "$CORE_JS" ]]; then
+        err "'aegis status' needs Node.js and aegis-core.js next to the launcher; install Node.js or run 'aegis update'."
+        exit 1
+    fi
+    # Fail loudly here (as before) when there is no compose file, instead of
+    # inside the redirected calls below.
+    require_compose_file
+    local tmp ids
+    tmp="$(mktemp -d)"
+    compose ps --format json > "${tmp}/ps.json" 2>/dev/null || true
+    ids="$(compose ps -q 2>/dev/null || true)"
     if [[ -n "$ids" ]]; then
         # shellcheck disable=SC2086
-        docker stats --no-stream $ids
-    else
-        log "no containers running for this stack."
+        docker stats --no-stream --format '{{json .}}' $ids > "${tmp}/stats.json" 2>/dev/null || true
     fi
-
-    echo
-    echo "=== Volumes ==="
     # Flat mounts (T13): engram nested under the read-only /data fails when
     # the sources are host binds (LUKS data root).
-    if MSYS_NO_PATHCONV=1 docker run --rm --network none \
+    MSYS_NO_PATHCONV=1 docker run --rm --network none \
         -v "$(code_volume_src):/data:ro" \
         -v "$(engram_volume_src):/engram:ro" \
-        "$BACKUP_IMAGE" du -sh /data/code /engram 2>/dev/null; then
-        :
-    else
-        log "could not read volume sizes (throwaway container failed)."
-    fi
-
-    echo
-    echo "=== Last backup ==="
-    local marker="${DEFAULT_BACKUP_DIR%/}/.last-backup"
-    if [[ -f "$marker" ]]; then
-        local last_ts last_name
-        last_ts="$(sed -n '1p' "$marker")"
-        last_name="$(sed -n '2p' "$marker")"
-        echo "timestamp: ${last_ts:-unknown}"
-        echo "archive:   ${last_name:-unknown}"
-    else
-        echo "no backup recorded yet (see: aegis backup) — marker not found at $marker"
-    fi
+        "$BACKUP_IMAGE" du -sh /data/code /engram > "${tmp}/du.txt" 2>/dev/null || true
+    local rc=0
+    node "$(_to_native_path "$CORE_JS")" status \
+        --config-dir "$(_to_native_path "$AEGIS_WORKSTATION_DIR")" \
+        --config-source "$AEGIS_CONFIG_SOURCE" \
+        --home "$(_to_native_path "$HOME")" \
+        --ps "$(_to_native_path "${tmp}/ps.json")" \
+        --stats "$(_to_native_path "${tmp}/stats.json")" \
+        --du "$(_to_native_path "${tmp}/du.txt")" \
+        --backup-marker "$(_to_native_path "${DEFAULT_BACKUP_DIR%/}/.last-backup")" || rc=$?
+    rm -rf "$tmp"
+    return "$rc"
 }
 
 cmd_audit() {

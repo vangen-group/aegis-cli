@@ -161,11 +161,131 @@ function run(args) {
   return 0;
 }
 
+// src/commands/status.ts
+var status_exports = {};
+__export(status_exports, {
+  run: () => run2,
+  serviceRows: () => serviceRows,
+  statusText: () => statusText,
+  tildify: () => tildify,
+  volumeSizes: () => volumeSizes
+});
+var import_node_fs = require("node:fs");
+var import_node_path = require("node:path");
+function tildify(path, home) {
+  if (!home) return path;
+  for (const h of [home, home.replace(/\\/g, "/")]) {
+    if (path === h) return "~";
+    if (path.startsWith(h + "/") || path.startsWith(h + "\\")) return "~" + path.slice(h.length).replace(/\\/g, "/");
+  }
+  return path;
+}
+function jsonObjects(text) {
+  const trimmed = text.trim();
+  if (trimmed === "") return [];
+  if (trimmed.startsWith("[")) {
+    try {
+      const arr = JSON.parse(trimmed);
+      return Array.isArray(arr) ? arr.filter((x) => !!x && typeof x === "object") : [];
+    } catch {
+      return [];
+    }
+  }
+  const out = [];
+  for (const line of trimmed.split("\n")) {
+    try {
+      const o = JSON.parse(line);
+      if (o && typeof o === "object") out.push(o);
+    } catch {
+    }
+  }
+  return out;
+}
+var field = (o, key) => typeof o[key] === "string" ? o[key] : "";
+function serviceRows(composePs, stats) {
+  const usage = /* @__PURE__ */ new Map();
+  for (const s of jsonObjects(stats)) usage.set(field(s, "Name"), { cpu: field(s, "CPUPerc"), memory: field(s, "MemUsage") });
+  return jsonObjects(composePs).map((c) => {
+    const u = usage.get(field(c, "Name"));
+    return {
+      service: field(c, "Service") || "?",
+      state: field(c, "State") || "?",
+      health: field(c, "Health") || "-",
+      cpu: u?.cpu || "-",
+      memory: u?.memory || "-"
+    };
+  }).sort((a, b) => a.service.localeCompare(b.service));
+}
+function table(rows) {
+  const head = { service: "SERVICE", state: "STATE", health: "HEALTH", cpu: "CPU", memory: "MEMORY" };
+  const all = [head, ...rows];
+  const cols = ["service", "state", "health", "cpu"];
+  const width = Object.fromEntries(cols.map((k) => [k, Math.max(...all.map((r) => r[k].length))]));
+  return all.map((r) => cols.map((k) => r[k].padEnd(width[k])).join("  ") + "  " + r.memory).join("\n");
+}
+function volumeSizes(du) {
+  const names = { "/data/code": "code", "/engram": "engram" };
+  const out = [];
+  for (const line of du.split("\n")) {
+    const [size, path] = line.trim().split(/\s+/);
+    const name = path === void 0 ? void 0 : names[path];
+    if (size && name) out.push(`${name.padEnd(8)}${size}`);
+  }
+  return out;
+}
+function statusText(input) {
+  const lines = [];
+  lines.push(`configuration: ${tildify(input.configDir, input.home)} (${input.configSource})`);
+  lines.push("");
+  lines.push("=== Services ===");
+  const rows = serviceRows(input.composePs, input.stats);
+  lines.push(rows.length === 0 ? "no containers running for this stack." : table(rows));
+  lines.push("");
+  lines.push("=== Volumes ===");
+  const sizes = volumeSizes(input.du);
+  lines.push(...sizes.length === 0 ? ["could not read volume sizes."] : sizes);
+  lines.push("");
+  lines.push("=== Last backup ===");
+  if (input.backupMarker === void 0) {
+    lines.push("no backup recorded yet (see: aegis backup).");
+  } else {
+    const [ts, name] = input.backupMarker.split("\n");
+    lines.push(`timestamp: ${ts?.trim() || "unknown"}`);
+    lines.push(`archive:   ${name?.trim() ? (0, import_node_path.basename)(name.trim()) : "unknown"}`);
+  }
+  return lines.join("\n") + "\n";
+}
+var read = (file) => file && (0, import_node_fs.existsSync)(file) ? (0, import_node_fs.readFileSync)(file, "utf8") : "";
+function run2(args) {
+  const o = {};
+  for (let i = 0; i < args.length; i += 2) {
+    const k = args[i];
+    const v = args[i + 1];
+    if (!k?.startsWith("--") || v === void 0) {
+      process.stderr.write(`aegis-core status: bad argument: ${k ?? ""}
+`);
+      return 2;
+    }
+    o[k.slice(2)] = v;
+  }
+  const marker = o["backup-marker"];
+  process.stdout.write(statusText({
+    configDir: o["config-dir"] ?? "",
+    configSource: o["config-source"] ?? "",
+    home: o.home ?? "",
+    composePs: read(o.ps),
+    stats: read(o.stats),
+    du: read(o.du),
+    backupMarker: marker && (0, import_node_fs.existsSync)(marker) ? (0, import_node_fs.readFileSync)(marker, "utf8") : void 0
+  }));
+  return 0;
+}
+
 // src/commands/suggest.ts
 var suggest_exports = {};
 __export(suggest_exports, {
   TOP_LEVEL_COMMANDS: () => TOP_LEVEL_COMMANDS,
-  run: () => run2,
+  run: () => run3,
   suggestCommand: () => suggestCommand
 });
 
@@ -231,7 +351,7 @@ function suggestCommand(typo, commands = TOP_LEVEL_COMMANDS) {
   }
   return bestDistance <= 2 ? best : void 0;
 }
-function run2(args) {
+function run3(args) {
   const guess = suggestCommand(args[0] ?? "");
   if (guess) process.stdout.write(`${guess}
 `);
@@ -241,14 +361,14 @@ function run2(args) {
 // src/commands/telemetry.ts
 var telemetry_exports = {};
 __export(telemetry_exports, {
-  run: () => run3
+  run: () => run4
 });
-var import_node_fs2 = require("node:fs");
+var import_node_fs3 = require("node:fs");
 
 // src/lib/telemetry.ts
-var import_node_fs = require("node:fs");
+var import_node_fs2 = require("node:fs");
 var import_node_os = require("node:os");
-var import_node_path = require("node:path");
+var import_node_path2 = require("node:path");
 var import_node_crypto = require("node:crypto");
 var TIMEOUT_MS = 3e3;
 var DURATION_BOUNDS = [0.5, 1, 2, 5, 10, 30, 60, 120, 300, 600];
@@ -437,11 +557,11 @@ function buildSpan(o, times) {
   };
 }
 function configPath() {
-  return process.env.AEGIS_TELEMETRY_FILE || (0, import_node_path.join)((0, import_node_os.homedir)(), ".aegis", "telemetry.json");
+  return process.env.AEGIS_TELEMETRY_FILE || (0, import_node_path2.join)((0, import_node_os.homedir)(), ".aegis", "telemetry.json");
 }
 function readConfig() {
   try {
-    const c = JSON.parse((0, import_node_fs.readFileSync)(configPath(), "utf8"));
+    const c = JSON.parse((0, import_node_fs2.readFileSync)(configPath(), "utf8"));
     return c && typeof c === "object" ? c : {};
   } catch {
     return {};
@@ -449,10 +569,10 @@ function readConfig() {
 }
 function writeConfig(config) {
   const file = configPath();
-  (0, import_node_fs.mkdirSync)((0, import_node_path.dirname)(file), { recursive: true });
-  (0, import_node_fs.writeFileSync)(file, JSON.stringify(config, null, 2) + "\n", { mode: 384 });
+  (0, import_node_fs2.mkdirSync)((0, import_node_path2.dirname)(file), { recursive: true });
+  (0, import_node_fs2.writeFileSync)(file, JSON.stringify(config, null, 2) + "\n", { mode: 384 });
   try {
-    (0, import_node_fs.chmodSync)(file, 384);
+    (0, import_node_fs2.chmodSync)(file, 384);
   } catch {
   }
 }
@@ -477,16 +597,16 @@ function debug(message) {
 function launcherVersion(workstationDir) {
   if (!workstationDir) return "unknown";
   try {
-    const v = JSON.parse((0, import_node_fs.readFileSync)((0, import_node_path.join)(workstationDir, "version.json"), "utf8")).version;
+    const v = JSON.parse((0, import_node_fs2.readFileSync)((0, import_node_path2.join)(workstationDir, "version.json"), "utf8")).version;
     return typeof v === "string" && VERSION_RE.test(v) ? v : "unknown";
   } catch {
     return "unknown";
   }
 }
 function readLanguages() {
-  const file = process.env.AEGIS_ENV_FILE || (0, import_node_path.join)((0, import_node_os.homedir)(), ".aegis", "environments.json");
+  const file = process.env.AEGIS_ENV_FILE || (0, import_node_path2.join)((0, import_node_os.homedir)(), ".aegis", "environments.json");
   try {
-    return languagesFromManifest(JSON.parse((0, import_node_fs.readFileSync)(file, "utf8")));
+    return languagesFromManifest(JSON.parse((0, import_node_fs2.readFileSync)(file, "utf8")));
   } catch {
     return [];
   }
@@ -571,7 +691,7 @@ function parseArgs(argv) {
 }
 function readStdin() {
   try {
-    return (0, import_node_fs2.readFileSync)(0, "utf8").trim();
+    return (0, import_node_fs3.readFileSync)(0, "utf8").trim();
   } catch {
     return "";
   }
@@ -606,7 +726,7 @@ async function main(argv) {
   process.stderr.write("usage: aegis-core telemetry send|status|enable|disable\n");
   return 2;
 }
-async function run3(args) {
+async function run4(args) {
   try {
     return await main(args);
   } catch {
@@ -617,16 +737,16 @@ async function run3(args) {
 // src/commands/version.ts
 var version_exports = {};
 __export(version_exports, {
-  run: () => run4,
+  run: () => run5,
   versionText: () => versionText
 });
 
 // src/lib/license.ts
-var import_node_fs3 = require("node:fs");
+var import_node_fs4 = require("node:fs");
 var import_node_child_process = require("node:child_process");
 function licenseState(paths, nodeBin = process.execPath) {
   const { licenseFile, keysFile, licenseJs } = paths;
-  if (!(0, import_node_fs3.existsSync)(licenseFile) || !(0, import_node_fs3.existsSync)(keysFile) || !(0, import_node_fs3.existsSync)(licenseJs)) return "none";
+  if (!(0, import_node_fs4.existsSync)(licenseFile) || !(0, import_node_fs4.existsSync)(keysFile) || !(0, import_node_fs4.existsSync)(licenseJs)) return "none";
   const r = (0, import_node_child_process.spawnSync)(nodeBin, [licenseJs, "verify", licenseFile, keysFile], { encoding: "utf8" });
   if (r.status === 0) return "valid";
   if (r.status === 1 && (r.stdout ?? "") !== "") return "expired";
@@ -634,19 +754,19 @@ function licenseState(paths, nodeBin = process.execPath) {
 }
 
 // src/lib/versions.ts
-var import_node_fs4 = require("node:fs");
-var import_node_path2 = require("node:path");
+var import_node_fs5 = require("node:fs");
+var import_node_path3 = require("node:path");
 function cliVersion(cliDir) {
-  const file = (0, import_node_path2.join)(cliDir, "VERSION");
-  if (!(0, import_node_fs4.existsSync)(file)) return void 0;
-  const first = (0, import_node_fs4.readFileSync)(file, "utf8").split("\n")[0] ?? "";
+  const file = (0, import_node_path3.join)(cliDir, "VERSION");
+  if (!(0, import_node_fs5.existsSync)(file)) return void 0;
+  const first = (0, import_node_fs5.readFileSync)(file, "utf8").split("\n")[0] ?? "";
   const v = (first.split(" ")[0] ?? "").replace(/\s/g, "");
   return v === "" ? void 0 : v;
 }
 function productVersion(workstationDir) {
-  const file = (0, import_node_path2.join)(workstationDir, "version.json");
-  if (!(0, import_node_fs4.existsSync)(file)) return void 0;
-  for (const line of (0, import_node_fs4.readFileSync)(file, "utf8").split("\n")) {
+  const file = (0, import_node_path3.join)(workstationDir, "version.json");
+  if (!(0, import_node_fs5.existsSync)(file)) return void 0;
+  for (const line of (0, import_node_fs5.readFileSync)(file, "utf8").split("\n")) {
     const m = /"version"\s*:\s*"([0-9][0-9A-Za-z.+-]*)"/.exec(line);
     if (m) return m[1];
   }
@@ -673,7 +793,7 @@ var FLAGS = {
   "--keys-file": "keysFile",
   "--license-js": "licenseJs"
 };
-function run4(args) {
+function run5(args) {
   const inputs = {};
   for (let i = 0; i < args.length; i += 2) {
     const key = FLAGS[args[i]];
@@ -698,6 +818,7 @@ function run4(args) {
 // src/main.ts
 var COMMANDS = {
   help: help_exports,
+  status: status_exports,
   suggest: suggest_exports,
   telemetry: telemetry_exports,
   version: version_exports
