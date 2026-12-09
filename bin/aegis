@@ -8932,65 +8932,6 @@ cmd_profile() {
     esac
 }
 
-cmd_help() {
-    case "$(_client_license_state)" in
-        valid) cmd_help_client ;;
-        expired) cmd_help_client_unlicensed; cmd_help_client_expired ;;
-        *) cmd_help_client_unlicensed ;;
-    esac
-}
-
-# Appended to the unlicensed document when the license expired: the commands
-# that still work so the client can take its data out and stop the containers.
-cmd_help_client_expired() {
-    cat <<'EOF'
-
-Your license expired (aegis account shows it). Until it is extended, these
-still work so your data is never stranded:
-  aegis backup [--dest <dir>] [--full]
-                                   Back up code and Engram (--full: keep build output)
-  aegis export <path> [--dest <dir>]
-                                   Copy a file out of the workstation
-  aegis stop                       Stop it (your files and sessions are kept)
-  aegis down                       Remove the containers (volumes are kept)
-  aegis status                     What is running, resource use, volume sizes, last backup
-EOF
-}
-
-# The client document before activation: only what works without a license
-# (client-license-surface S1). Everything else is refused by _client_unlicensed,
-# so it is not advertised here either.
-cmd_help_client_unlicensed() {
-    cat <<'EOF'
-aegis — Aegis Workstation: hermetic dev workstation for supervised AI agents
-
-This machine has no valid license yet. Activate it first:
-  aegis license activate <license-id>
-
-Usage: aegis <command> [options]
-
-Common commands:
-  aegis license activate <license-id> [--url <url>]
-                                   Claim a seat for this machine and store the license
-  aegis license [--file <path>]    Verify the license offline (alias: `aegis account`)
-  aegis version                    Print the product version
-
-Advanced commands:
-  aegis license renew              Re-sign this machine's license under the current key
-  aegis license heartbeat          Tell the licensing service this machine is alive
-  aegis license retire --yes       Free this machine's seat and delete its local files
-
-Options:
-  --version, -v         Print version and exit
-  --help, -h            Show this help
-
-License: ~/.aegis/license (AEGIS_LICENSE_FILE)
-Docs:    docs/11-aegis-cli.md
-Home:    https://github.com/vangen-group/aegis-workstation
-EOF
-}
-
-# The one document: every command this launcher runs day to day.
 # Client-redesign L5: the VANGEN welcome banner. Shown exactly twice --
 # after a successful `aegis install` and on bare `aegis` (the interactive
 # welcome). Never on explicit `aegis help`, `status`, or any other output:
@@ -9009,88 +8950,16 @@ AEGIS_BANNER
     return 0
 }
 
-cmd_help_client() {
-    cat <<'EOF'
-aegis — Aegis Workstation: hermetic dev workstation for supervised AI agents
-
-Usage: aegis <command> [options]
-       aegis shell [path] [--env <name>] [--secret <name>] [--cmd <command>]
-       aegis herdr [path] [--secret <name>] [--cmd <command>]
-       aegis <command> --help
-
-Common commands:
-  aegis install                    Install the licensed configuration bundle (needs a license)
-  aegis up                         Verify the signed image and start the workstation
-  aegis shell [path]               Open a terminal under /workspace/<path>
-  aegis herdr [path]               Open herdr under /workspace/<path>
-  aegis status                     What is running, resource use, volume sizes, last backup
-  aegis stop                       Stop it (your files and sessions are kept)
-  aegis down                       Remove the containers (volumes are kept)
-  aegis update                     Move to the latest signed bundle, CLI and image
-  aegis allow <subcommand>         Manage egress: web domains and database hosts
-  aegis ssh <subcommand>           Create SSH keys and register servers (prints the public key)
-  aegis export <path> [--dest <dir>]
-                                   Copy a file out of the workstation
-  aegis import <host-path> <path>  Copy a file into the workstation
-  aegis secret list                What is in the vault (names, sizes and dates)
-  aegis secret show <name>         Print ONE secret's content, after a confirmation
-  aegis secret put <name> --from <host-file>|--stdin
-                                   Seal a file or a pipe into the vault (REPLACES)
-  aegis secret rm <name>           Remove one secret (no undo)
-  aegis backup [--dest <dir>] [--full]
-                                   Back up code and Engram (--full: keep build output)
-  aegis restore <archive>          Restore a backup (stop the workstation first)
-  aegis version                    Print the product version (aegis and its image)
-
-Advanced commands:
-  aegis audit                      Check the security posture (PASS / FAIL)
-  aegis sandbox <repo>             Disposable per-repo container, model-endpoints-only egress
-  aegis promote <repo>             Copy an evaluated sandbox repo into code/, then remove it
-  aegis net connect [network]      Join an internal network (alias: aegis connect)
-  aegis net disconnect [network]   Leave it (alias: aegis disconnect)
-  aegis env list [--remote <lang>] Languages, versions and tools (or versions to add)
-  aegis add environment <lang> [version...]
-                                   Add a language: java, dotnet, node, go, python, cpp
-  aegis remove environment <lang> [version]
-                                   Remove a language or one of its versions
-  aegis add tool <name>            Add an opt-in CLI: gh, az, railway, chromium
-  aegis remove tool <name>         Take it out of the image again
-  aegis profile use <path|name>    Store and apply the OpenCode provider profile
-  aegis profile show|clear         Show the stored profile, or remove it
-  aegis secret edit <name>         Change one secret's value in a RAM-only editor
-  aegis vault forget               Clear the cached vault passphrase
-  aegis vault cache status         Whether a vault passphrase is cached
-  aegis volume migrate-to-vault    Move the agent-state volumes into the encrypted vault
-  aegis image verify [--tag <tag>] Prove the local image was signed by this project's CI
-  aegis telemetry status           Whether it is on, where it goes (never the token)
-  aegis telemetry on               Turn it on: sends to Vangen's fixed collector
-  aegis telemetry off              Turn it off and forget the token
-  aegis license [--file <path>]    Verify the license offline (alias: `aegis account`)
-  aegis license activate <license-id> [--url <url>]
-                                   Claim a seat for this machine and store the license
-  aegis license renew              Re-sign this machine's license under the current key
-  aegis license heartbeat          Tell the licensing service this machine is alive
-  aegis license retire --yes       Free this machine's seat and delete its local files
-
-Options:
-  --env <name>          Load one vault env file into this session only (shell, sandbox)
-  --secret <name>       Inject one vault secret into this session only (shell, herdr, sandbox)
-  --cmd <command>       Run one command instead of a terminal (or: -- <command>)
-  --gvisor              Run the sandbox under gVisor (runsc)
-  --to <destino>        promote: destination under code/ (default: the repo name)
-  --force               promote: replace an existing destination
-  --allow-dirty         promote: promote even with uncommitted changes
-  --version, -v         Print version and exit
-  --help, -h            Show this help
-
-Config:  ~/.aegis/workstation (AEGIS_INSTALL_DIR)
-License: ~/.aegis/license (AEGIS_LICENSE_FILE)
-Profile: /workspace/code/.aegis/profile.json
-Env:     AEGIS_WORKSTATION_DIR overrides the compose folder
-         AEGIS_CODE_DIR binds the code volume to a host path instead
-Docs:    docs/11-aegis-cli.md
-Home:    https://github.com/vangen-group/aegis-workstation
-EOF
+# `aegis help`: the documents live in TypeScript (src/commands/help.ts,
+# launcher-ts-migration T3). The launcher passes the license state: the full
+# document when licensed, the pre-activation one otherwise, plus what still
+# works when the license expired.
+cmd_help() {
+    if ! command -v node >/dev/null 2>&1 || [[ ! -f "$CORE_JS" ]]; then
+        err "the help needs Node.js and aegis-core.js next to the launcher; install Node.js or run 'aegis update'."
+        exit 1
+    fi
+    node "$(_to_native_path "$CORE_JS")" help "$(_client_license_state)"
 }
 
 # ---------------------------------------------------------------------------

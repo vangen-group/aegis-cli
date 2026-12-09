@@ -25,11 +25,147 @@ __export(main_exports, {
 });
 module.exports = __toCommonJS(main_exports);
 
+// src/commands/help.ts
+var help_exports = {};
+__export(help_exports, {
+  CLIENT: () => CLIENT,
+  EXPIRED_APPENDIX: () => EXPIRED_APPENDIX,
+  UNLICENSED: () => UNLICENSED,
+  helpText: () => helpText,
+  run: () => run
+});
+var CLIENT = `aegis — Aegis Workstation: hermetic dev workstation for supervised AI agents
+
+Usage: aegis <command> [options]
+       aegis shell [path] [--env <name>] [--secret <name>] [--cmd <command>]
+       aegis herdr [path] [--secret <name>] [--cmd <command>]
+       aegis <command> --help
+
+Common commands:
+  aegis install                    Install the licensed configuration bundle (needs a license)
+  aegis up                         Verify the signed image and start the workstation
+  aegis shell [path]               Open a terminal under /workspace/<path>
+  aegis herdr [path]               Open herdr under /workspace/<path>
+  aegis status                     What is running, resource use, volume sizes, last backup
+  aegis stop                       Stop it (your files and sessions are kept)
+  aegis down                       Remove the containers (volumes are kept)
+  aegis update                     Move to the latest signed bundle, CLI and image
+  aegis allow <subcommand>         Manage egress: web domains and database hosts
+  aegis ssh <subcommand>           Create SSH keys and register servers (prints the public key)
+  aegis export <path> [--dest <dir>]
+                                   Copy a file out of the workstation
+  aegis import <host-path> <path>  Copy a file into the workstation
+  aegis secret list                What is in the vault (names, sizes and dates)
+  aegis secret show <name>         Print ONE secret's content, after a confirmation
+  aegis secret put <name> --from <host-file>|--stdin
+                                   Seal a file or a pipe into the vault (REPLACES)
+  aegis secret rm <name>           Remove one secret (no undo)
+  aegis backup [--dest <dir>] [--full]
+                                   Back up code and Engram (--full: keep build output)
+  aegis restore <archive>          Restore a backup (stop the workstation first)
+  aegis version                    Print the product version (aegis and its image)
+
+Advanced commands:
+  aegis audit                      Check the security posture (PASS / FAIL)
+  aegis sandbox <repo>             Disposable per-repo container, model-endpoints-only egress
+  aegis promote <repo>             Copy an evaluated sandbox repo into code/, then remove it
+  aegis net connect [network]      Join an internal network (alias: aegis connect)
+  aegis net disconnect [network]   Leave it (alias: aegis disconnect)
+  aegis env list [--remote <lang>] Languages, versions and tools (or versions to add)
+  aegis add environment <lang> [version...]
+                                   Add a language: java, dotnet, node, go, python, cpp
+  aegis remove environment <lang> [version]
+                                   Remove a language or one of its versions
+  aegis add tool <name>            Add an opt-in CLI: gh, az, railway, chromium
+  aegis remove tool <name>         Take it out of the image again
+  aegis profile use <path|name>    Store and apply the OpenCode provider profile
+  aegis profile show|clear         Show the stored profile, or remove it
+  aegis secret edit <name>         Change one secret's value in a RAM-only editor
+  aegis vault forget               Clear the cached vault passphrase
+  aegis vault cache status         Whether a vault passphrase is cached
+  aegis volume migrate-to-vault    Move the agent-state volumes into the encrypted vault
+  aegis image verify [--tag <tag>] Prove the local image was signed by this project's CI
+  aegis telemetry status           Whether it is on, where it goes (never the token)
+  aegis telemetry on               Turn it on: sends to Vangen's fixed collector
+  aegis telemetry off              Turn it off and forget the token
+  aegis license [--file <path>]    Verify the license offline (alias: \`aegis account\`)
+  aegis license activate <license-id> [--url <url>]
+                                   Claim a seat for this machine and store the license
+  aegis license renew              Re-sign this machine's license under the current key
+  aegis license heartbeat          Tell the licensing service this machine is alive
+  aegis license retire --yes       Free this machine's seat and delete its local files
+
+Options:
+  --env <name>          Load one vault env file into this session only (shell, sandbox)
+  --secret <name>       Inject one vault secret into this session only (shell, herdr, sandbox)
+  --cmd <command>       Run one command instead of a terminal (or: -- <command>)
+  --gvisor              Run the sandbox under gVisor (runsc)
+  --to <destino>        promote: destination under code/ (default: the repo name)
+  --force               promote: replace an existing destination
+  --allow-dirty         promote: promote even with uncommitted changes
+  --version, -v         Print version and exit
+  --help, -h            Show this help
+
+Config:  ~/.aegis/workstation (AEGIS_INSTALL_DIR)
+License: ~/.aegis/license (AEGIS_LICENSE_FILE)
+Profile: /workspace/code/.aegis/profile.json
+Env:     AEGIS_WORKSTATION_DIR overrides the compose folder
+         AEGIS_CODE_DIR binds the code volume to a host path instead
+Docs:    docs/11-aegis-cli.md
+Home:    https://github.com/vangen-group/aegis-workstation
+`;
+var UNLICENSED = `aegis — Aegis Workstation: hermetic dev workstation for supervised AI agents
+
+This machine has no valid license yet. Activate it first:
+  aegis license activate <license-id>
+
+Usage: aegis <command> [options]
+
+Common commands:
+  aegis license activate <license-id> [--url <url>]
+                                   Claim a seat for this machine and store the license
+  aegis license [--file <path>]    Verify the license offline (alias: \`aegis account\`)
+  aegis version                    Print the product version
+
+Advanced commands:
+  aegis license renew              Re-sign this machine's license under the current key
+  aegis license heartbeat          Tell the licensing service this machine is alive
+  aegis license retire --yes       Free this machine's seat and delete its local files
+
+Options:
+  --version, -v         Print version and exit
+  --help, -h            Show this help
+
+License: ~/.aegis/license (AEGIS_LICENSE_FILE)
+Docs:    docs/11-aegis-cli.md
+Home:    https://github.com/vangen-group/aegis-workstation
+`;
+var EXPIRED_APPENDIX = `
+Your license expired (aegis account shows it). Until it is extended, these
+still work so your data is never stranded:
+  aegis backup [--dest <dir>] [--full]
+                                   Back up code and Engram (--full: keep build output)
+  aegis export <path> [--dest <dir>]
+                                   Copy a file out of the workstation
+  aegis stop                       Stop it (your files and sessions are kept)
+  aegis down                       Remove the containers (volumes are kept)
+  aegis status                     What is running, resource use, volume sizes, last backup
+`;
+function helpText(state) {
+  if (state === "valid") return CLIENT;
+  if (state === "expired") return UNLICENSED + EXPIRED_APPENDIX;
+  return UNLICENSED;
+}
+function run(args) {
+  process.stdout.write(helpText(args[0] ?? "none"));
+  return 0;
+}
+
 // src/commands/suggest.ts
 var suggest_exports = {};
 __export(suggest_exports, {
   TOP_LEVEL_COMMANDS: () => TOP_LEVEL_COMMANDS,
-  run: () => run,
+  run: () => run2,
   suggestCommand: () => suggestCommand
 });
 
@@ -95,7 +231,7 @@ function suggestCommand(typo, commands = TOP_LEVEL_COMMANDS) {
   }
   return bestDistance <= 2 ? best : void 0;
 }
-function run(args) {
+function run2(args) {
   const guess = suggestCommand(args[0] ?? "");
   if (guess) process.stdout.write(`${guess}
 `);
@@ -104,6 +240,7 @@ function run(args) {
 
 // src/main.ts
 var COMMANDS = {
+  help: help_exports,
   suggest: suggest_exports
 };
 async function main(argv) {
