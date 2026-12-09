@@ -8617,29 +8617,26 @@ cmd_remove_tool() {
 # one. Reading version.json is local, but "which workstation do I have" only
 # makes sense once the license allows it to exist.
 cmd_version() {
-    local here cli v
+    local here
     here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-    cli=""
-    if [[ -f "${here}/VERSION" ]]; then
-        # release-please writes "0.6.10 # x-release-please-version": take the
-        # number, never the annotation.
-        cli="$(head -n1 "${here}/VERSION" | cut -d' ' -f1 | tr -d '[:space:]')"
+    # launcher-ts-migration T3: the logic lives in src/commands/version.ts
+    # (license state via aegis-license.js, exactly as the gate reads it).
+    if command -v node >/dev/null 2>&1 && [[ -f "$CORE_JS" ]]; then
+        node "$(_to_native_path "$CORE_JS")" version \
+            --cli-dir "$(_to_native_path "$here")" \
+            --workstation-dir "$(_to_native_path "${AEGIS_WORKSTATION_DIR%/}")" \
+            --license-file "$(_to_native_path "$AEGIS_LICENSE_FILE")" \
+            --keys-file "$(_to_native_path "$AEGIS_LICENSE_KEYS_FILE")" \
+            --license-js "$(_to_native_path "$LICENSE_JS")"
+        return
     fi
-    [[ -n "$cli" ]] || cli="unknown (reinstall the CLI so VERSION lands next to aegis)"
-    printf 'aegis CLI          %s\n' "$cli"
-
-    # `version` is exempt from the gate, so the state was never computed for
-    # this command: ask for it now (it is cached once computed).
-    if ! _client_licensed; then
-        printf 'aegis workstation  needs a license (aegis license activate <license-id>)\n'
-        return 0
-    fi
-
-    if v="$(_product_version)"; then
-        printf 'aegis workstation  %s\n' "$v"
-    else
-        printf 'aegis workstation  not installed (aegis install <license-id>)\n'
-    fi
+    # No node (or no aegis-core.js): `version` is a diagnostic and must still
+    # answer. The CLI half needs nothing; the licensed half cannot be checked
+    # without node, so it says what it said before for that case.
+    local cli=""
+    [[ -f "${here}/VERSION" ]] && cli="$(head -n1 "${here}/VERSION" | cut -d' ' -f1 | tr -d '[:space:]')"
+    printf 'aegis CLI          %s\n' "${cli:-unknown (reinstall the CLI so VERSION lands next to aegis)}"
+    printf 'aegis workstation  needs a license (aegis license activate <license-id>)\n'
 }
 
 # ---------------------------------------------------------------------------

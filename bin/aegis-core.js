@@ -238,10 +238,92 @@ function run2(args) {
   return 0;
 }
 
+// src/commands/version.ts
+var version_exports = {};
+__export(version_exports, {
+  run: () => run3,
+  versionText: () => versionText
+});
+
+// src/lib/license.ts
+var import_node_fs = require("node:fs");
+var import_node_child_process = require("node:child_process");
+function licenseState(paths, nodeBin = process.execPath) {
+  const { licenseFile, keysFile, licenseJs } = paths;
+  if (!(0, import_node_fs.existsSync)(licenseFile) || !(0, import_node_fs.existsSync)(keysFile) || !(0, import_node_fs.existsSync)(licenseJs)) return "none";
+  const r = (0, import_node_child_process.spawnSync)(nodeBin, [licenseJs, "verify", licenseFile, keysFile], { encoding: "utf8" });
+  if (r.status === 0) return "valid";
+  if (r.status === 1 && (r.stdout ?? "") !== "") return "expired";
+  return "none";
+}
+
+// src/lib/versions.ts
+var import_node_fs2 = require("node:fs");
+var import_node_path = require("node:path");
+function cliVersion(cliDir) {
+  const file = (0, import_node_path.join)(cliDir, "VERSION");
+  if (!(0, import_node_fs2.existsSync)(file)) return void 0;
+  const first = (0, import_node_fs2.readFileSync)(file, "utf8").split("\n")[0] ?? "";
+  const v = (first.split(" ")[0] ?? "").replace(/\s/g, "");
+  return v === "" ? void 0 : v;
+}
+function productVersion(workstationDir) {
+  const file = (0, import_node_path.join)(workstationDir, "version.json");
+  if (!(0, import_node_fs2.existsSync)(file)) return void 0;
+  for (const line of (0, import_node_fs2.readFileSync)(file, "utf8").split("\n")) {
+    const m = /"version"\s*:\s*"([0-9][0-9A-Za-z.+-]*)"/.exec(line);
+    if (m) return m[1];
+  }
+  return void 0;
+}
+
+// src/commands/version.ts
+function versionText(inputs, state = licenseState(inputs)) {
+  const cli = cliVersion(inputs.cliDir) ?? "unknown (reinstall the CLI so VERSION lands next to aegis)";
+  let out = `aegis CLI          ${cli}
+`;
+  if (state !== "valid") {
+    return out + "aegis workstation  needs a license (aegis license activate <license-id>)\n";
+  }
+  const product = productVersion(inputs.workstationDir);
+  out += product === void 0 ? "aegis workstation  not installed (aegis install <license-id>)\n" : `aegis workstation  ${product}
+`;
+  return out;
+}
+var FLAGS = {
+  "--cli-dir": "cliDir",
+  "--workstation-dir": "workstationDir",
+  "--license-file": "licenseFile",
+  "--keys-file": "keysFile",
+  "--license-js": "licenseJs"
+};
+function run3(args) {
+  const inputs = {};
+  for (let i = 0; i < args.length; i += 2) {
+    const key = FLAGS[args[i]];
+    const value = args[i + 1];
+    if (!key || value === void 0) {
+      process.stderr.write(`aegis-core version: bad argument: ${args[i] ?? ""}
+`);
+      return 2;
+    }
+    inputs[key] = value;
+  }
+  const missing = Object.values(FLAGS).filter((k) => inputs[k] === void 0);
+  if (missing.length > 0) {
+    process.stderr.write(`aegis-core version: missing ${missing.join(", ")}
+`);
+    return 2;
+  }
+  process.stdout.write(versionText(inputs));
+  return 0;
+}
+
 // src/main.ts
 var COMMANDS = {
   help: help_exports,
-  suggest: suggest_exports
+  suggest: suggest_exports,
+  version: version_exports
 };
 async function main(argv) {
   const [name, ...args] = argv;
