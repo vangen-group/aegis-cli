@@ -22,7 +22,7 @@ The modern command-line interface for **Aegis Workstation** — a hermetic dev e
 - 📦 **Backup/restore** — `backup`, `restore`, `export`, `import` (per-volume)
 - 🔌 **Network tools** — `allow` (egress allowlist), `connect`/`disconnect` (service networks), tunnels in `shell`/`herdr`
 - 🧪 **Sandbox** — `aegis sandbox <repo>` for untrusted code, `promote` to move it into `code/`
-- 🪟 **Windows** — `aegis.cmd`/`aegis.ps1` wrappers, `build windows` (Inno Setup installers)
+- 🪟 **Windows** — `aegis.cmd`/`aegis.ps1` wrappers
 - 📄 **Licensing** — `aegis license activate/renew/heartbeat/retire` (alias `aegis account`), offline verification, client license gating
 
 ## Quick Start
@@ -90,11 +90,11 @@ aegis add tool gh                     # Add GitHub CLI
 ```
 aegis-cli/
 ├── bin/
-│   ├── aegis                  # Main CLI (8700+ lines, bash; synced from aegis-workstation)
+│   ├── aegis                  # Main CLI (bash entry point; synced from aegis-workstation)
+│   ├── aegis-core.js          # TypeScript side of the launcher, compiled (help, version, telemetry, ...)
 │   ├── aegis-license.js       # License verification/report helpers (node)
 │   ├── aegis-activate.js      # Device activation (node)
 │   ├── aegis-secret-protect.js # Secret encryption helpers (node)
-│   ├── aegis-telemetry.js     # Opt-in telemetry sender (node)
 │   ├── aegis.cmd / aegis.ps1  # Windows wrappers
 ├── config/
 │   └── license-keys.json      # Known license key ids (synced from aegis-workstation)

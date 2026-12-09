@@ -53,7 +53,6 @@ jobs:
           cp "${SRC}/bin/aegis-activate.js" "${DST}/bin/aegis-activate.js"
           cp "${SRC}/bin/aegis-license-api.js" "${DST}/bin/aegis-license-api.js"
           cp "${SRC}/bin/aegis-secret-protect.js" "${DST}/bin/aegis-secret-protect.js"
-          cp "${SRC}/bin/aegis-telemetry.js" "${DST}/bin/aegis-telemetry.js"
           cp "${SRC}/bin/aegis-core.js" "${DST}/bin/aegis-core.js"
           cp "${SRC}/config/license-keys.json" "${DST}/config/license-keys.json"
 

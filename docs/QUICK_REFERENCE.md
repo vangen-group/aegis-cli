@@ -177,12 +177,10 @@ aegis herdr --tunnel localhost:3000   # With tunnels
 aegis herdr --env auto                # With environment vars
 ```
 
-### Build (Inno Setup Windows Installers)
+### Windows installers (Inno Setup)
 
-```bash
-aegis build windows code/path/to/setup.iss   # Compile .iss → .exe
-aegis build clean                             # Remove build image
-```
+`aegis build windows` was removed (2026-12). The isolated Inno Setup + Wine
+recipe lives in the aegis-workstation repository: `recipes/inno-setup-wine/build.sh`.
 
 ## Exit Codes
 
