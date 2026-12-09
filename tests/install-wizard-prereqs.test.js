@@ -42,7 +42,7 @@ test('a missing prerequisite is reported with its hint, not an error', () => {
 
 test('on Linux virtualization is /dev/kvm plus docker; on macOS only docker (T6)', () => {
     const linux = collectPrereqs({ platform: 'linux', runner: (cmd) => (cmd === 'docker' ? { status: 0, stdout: 'ok', stderr: '' } : { status: 1, stdout: '', stderr: '' }) });
-    assert.deepEqual(linux.map((p) => [p.id, p.state]), [['virtualization', 'missing'], ['docker', 'ok'], ['aegis', 'ok']]);
+    assert.deepEqual(linux.map((p) => [p.id, p.state]), [['virtualization', 'missing'], ['docker', 'ok'], ['luks-tools', 'missing'], ['aegis', 'ok']]);
     const mac = collectPrereqs({ platform: 'darwin', runner: () => ({ status: 1, stdout: '', stderr: 'command not found' }) });
     assert.equal(mac.length, 2, 'macOS checks Docker Desktop and the aegis presence');
     assert.deepEqual([mac[0].id, mac[0].state], ['docker', 'missing']);
@@ -76,12 +76,12 @@ test('the default runner works without arguments on the current platform', () =>
 
 test('under windows-wsl virtualization is auto-ok (we ARE inside WSL2) and /dev/kvm is not demanded (L5)', () => {
     const prereqs = collectPrereqs({ platform: 'windows-wsl', lang: 'en', runner: (cmd) => (cmd === 'docker' ? { status: 0, stdout: 'ok', stderr: '' } : { status: 1, stdout: '', stderr: '' }) });
-    assert.deepEqual(prereqs.map((p) => [p.id, p.state]), [['virtualization', 'ok'], ['docker', 'ok'], ['aegis', 'ok']]);
+    assert.deepEqual(prereqs.map((p) => [p.id, p.state]), [['virtualization', 'ok'], ['docker', 'ok'], ['luks-tools', 'missing'], ['aegis', 'ok']]);
     assert.match(prereqs[0].label, /inside WSL2/);
     assert.ok(prereqs.every((p) => p.id !== 'kvm') && !JSON.stringify(prereqs).includes('/dev/kvm'), 'no KVM check under WSL2');
     // Without docker it still blocks (the real requirement).
     const noDocker = collectPrereqs({ platform: 'windows-wsl', runner: () => ({ status: 1, stdout: '', stderr: '' }) });
-    assert.deepEqual(noDocker.map((p) => [p.id, p.state]), [['virtualization', 'ok'], ['docker', 'missing'], ['aegis', 'ok']]);
+    assert.deepEqual(noDocker.map((p) => [p.id, p.state]), [['virtualization', 'ok'], ['docker', 'missing'], ['luks-tools', 'missing'], ['aegis', 'ok']]);
 });
 
 test('Spanish is the default language (owner decision): hints and aegis row come in Spanish', () => {
@@ -91,4 +91,47 @@ test('Spanish is the default language (owner decision): hints and aegis row come
     assert.match(aegis.label, /todavía no está instalado/);
     const fresh = collectPrereqs({ platform: 'darwin', runner: () => ({ status: 1, stdout: '', stderr: '' }) });
     assert.match(fresh.find((p) => p.id === 'aegis').label, /todavía no está instalado/);
+});
+
+// The wizard provisions the LUKS volume with cryptsetup, losetup and
+// mkfs.ext4 under sudo (installer/provision.cjs). A fresh WSL Ubuntu ships
+// without cryptsetup, so step 1 must block until every tool is present
+// instead of failing midway through "format-luks".
+const LUKS_TOOLS = ['sudo', 'cryptsetup', 'losetup', 'mkfs.ext4'];
+const toolRunner = (present) => (cmd, args) => {
+    if (cmd === 'docker') return { status: 0, stdout: 'ok', stderr: '' };
+    if (cmd === 'sh' && /^command -v /.test(args[1] || '')) {
+        const tool = args[1].slice('command -v '.length);
+        return present.includes(tool) ? { status: 0, stdout: `/usr/sbin/${tool}\n`, stderr: '' } : { status: 1, stdout: '', stderr: '' };
+    }
+    return { status: 1, stdout: '', stderr: '' };
+};
+
+for (const platform of ['windows-wsl', 'linux']) {
+    test(`${platform}: a missing LUKS tool blocks step 1 and names what to install`, () => {
+        const prereqs = collectPrereqs({ platform, lang: 'en', runner: toolRunner(['sudo', 'losetup', 'mkfs.ext4']) });
+        const luks = prereqs.find((p) => p.id === 'luks-tools');
+        assert.ok(luks, 'the LUKS tools check runs');
+        assert.equal(luks.state, 'missing');
+        assert.match(luks.label, /cryptsetup/);
+        assert.doesNotMatch(luks.label, /losetup|mkfs\.ext4/, 'only the missing tools are named');
+        assert.match(luks.hint, /sudo apt install -y cryptsetup/);
+    });
+
+    test(`${platform}: every LUKS tool present passes the check`, () => {
+        const prereqs = collectPrereqs({ platform, lang: 'en', runner: toolRunner(LUKS_TOOLS) });
+        assert.equal(prereqs.find((p) => p.id === 'luks-tools').state, 'ok');
+    });
+
+    test(`${platform}: the LUKS check speaks Spanish by default`, () => {
+        const prereqs = collectPrereqs({ platform, runner: toolRunner([]) });
+        const luks = prereqs.find((p) => p.id === 'luks-tools');
+        assert.match(luks.label, /Faltan herramientas/);
+        assert.match(luks.hint, /sudo apt install -y cryptsetup util-linux e2fsprogs sudo/);
+    });
+}
+
+test('macOS does not get the LUKS tools check', () => {
+    const mac = collectPrereqs({ platform: 'darwin', runner: toolRunner([]) });
+    assert.ok(!mac.some((p) => p.id === 'luks-tools'));
 });

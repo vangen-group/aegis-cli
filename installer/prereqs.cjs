@@ -23,10 +23,25 @@ const HINTS = {
         es: 'instalá Docker Engine para tu distribución (docs.docker.com/engine/install) y arrancá el servicio, después volvé a correr este instalador',
         en: 'install Docker Engine for your distribution (docs.docker.com/engine/install) and start the service, then run this installer again',
     },
+    'luks-tools': {
+        es: 'en esta terminal de Ubuntu ejecutá: sudo apt update && sudo apt install -y cryptsetup util-linux e2fsprogs sudo — después volvé a correr este instalador',
+        en: 'in this Ubuntu terminal run: sudo apt update && sudo apt install -y cryptsetup util-linux e2fsprogs sudo — then run this installer again',
+    },
     aegis: {
         es: 'ya está instalado — el instalador lo actualiza en el lugar (tus entornos, secretos y licencia quedan intactos)',
         en: 'already installed — the installer will update it in place (your environments, secrets and license are untouched)',
     },
+};
+
+// The wizard provisions the LUKS volume with these under sudo
+// (installer/provision.cjs); a fresh WSL Ubuntu ships without cryptsetup.
+const LUKS_TOOLS = ['sudo', 'cryptsetup', 'losetup', 'mkfs.ext4'];
+const luksToolsCheck = (r, lang = 'es') => {
+    const missing = LUKS_TOOLS.filter((t) => r('sh', ['-c', `command -v ${t}`]).status !== 0);
+    if (missing.length === 0) {
+        return { state: 'ok', label: lang === 'es' ? 'Herramientas del volumen LUKS instaladas (cryptsetup, losetup, mkfs.ext4)' : 'LUKS volume tools installed (cryptsetup, losetup, mkfs.ext4)' };
+    }
+    return { state: 'missing', label: lang === 'es' ? `Faltan herramientas para el volumen LUKS: ${missing.join(', ')}` : `Missing LUKS volume tools: ${missing.join(', ')}` };
 };
 
 // docker info answers both "installed" and "running" in one probe.
@@ -105,6 +120,7 @@ function collectPrereqs({ platform = process.platform, runner, lang = 'es', demo
                 hint: hintOf('virtualization'),
             },
             check('docker', { es: 'Docker Desktop corriendo (backend WSL2)', en: 'Docker Desktop running (WSL2 backend)' }, dockerProbe, HINTS.docker),
+            check('luks-tools', '', (r) => luksToolsCheck(r, lang)),
             check('aegis', '', (r) => aegisCheck(r, lang), hintOf('aegis')),
         ];
     }
@@ -129,6 +145,7 @@ function collectPrereqs({ platform = process.platform, runner, lang = 'es', demo
     return [
         check('virtualization', { es: 'KVM disponible', en: 'KVM available' }, (r) => fs.existsSync('/dev/kvm') && r('test', ['-w', '/dev/kvm']).status === 0),
         check('docker', { es: 'Docker Engine corriendo', en: 'Docker Engine running' }, dockerProbe, HINTS.dockerLinux),
+        check('luks-tools', '', (r) => luksToolsCheck(r, lang)),
         check('aegis', '', (r) => aegisCheck(r, lang), hintOf('aegis')),
     ];
 }
