@@ -128,3 +128,46 @@ test('recording the mode fails closed when it cannot write (T11)', () => {
         cleanup();
     }
 });
+
+// mount-aegis.sh is a #!/bin/sh script, and /bin/sh is dash on Ubuntu (WSL
+// included). dash has no ERR trap: `trap ... ERR` died with "trap: ERR: bad
+// trap" under `set -e` before the volume was ever opened. Run the real script
+// under `sh` with stubbed sudo/losetup/cryptsetup/mount.
+const { spawnSync } = require('node:child_process');
+
+function runMount({ cryptsetupRc }) {
+    const home = tmp();
+    const bin = path.join(home, 'bin');
+    const calls = path.join(home, 'calls');
+    fs.mkdirSync(bin);
+    const img = path.join(home, 'vault.img');
+    fs.writeFileSync(img, '');
+    const stub = (name, body) => fs.writeFileSync(path.join(bin, name), `#!/bin/sh\necho "${name} $*" >> "${calls}"\n${body}\n`, { mode: 0o755 });
+    stub('sudo', '"$@"');
+    stub('mountpoint', 'exit 1');
+    stub('losetup', 'case "$1" in -j) exit 0 ;; --find) echo /dev/loop7 ;; esac; exit 0');
+    stub('cryptsetup', `exit ${cryptsetupRc}`);
+    stub('mkdir', 'exit 0');
+    stub('mount', 'exit 0');
+    stub('chown', 'exit 0');
+    writeVolumeHelpers({ home, img, mnt: path.join(home, 'mnt'), mapper: 'aegis-test', uid: 1000, gid: 1000 });
+    const r = spawnSync('sh', [path.join(home, 'mount-aegis.sh')], { encoding: 'utf8', env: { PATH: `${bin}:/usr/bin:/bin` } });
+    const log = fs.existsSync(calls) ? fs.readFileSync(calls, 'utf8') : '';
+    fs.rmSync(home, { recursive: true, force: true });
+    return { status: r.status, out: r.stdout + r.stderr, calls: log };
+}
+
+test('mount-aegis.sh runs under a POSIX sh (dash): no "bad trap", the volume opens', () => {
+    const r = runMount({ cryptsetupRc: 0 });
+    assert.doesNotMatch(r.out, /bad trap/);
+    assert.equal(r.status, 0, r.out);
+    assert.match(r.calls, /cryptsetup luksOpen \/dev\/loop7 aegis-test/);
+    assert.doesNotMatch(r.calls, /losetup -d/, 'a successful open keeps its loop device');
+});
+
+test('mount-aegis.sh under sh releases the loop device when opening fails', () => {
+    const r = runMount({ cryptsetupRc: 2 });
+    assert.doesNotMatch(r.out, /bad trap/);
+    assert.notEqual(r.status, 0);
+    assert.match(r.calls, /losetup -d \/dev\/loop7/);
+});
