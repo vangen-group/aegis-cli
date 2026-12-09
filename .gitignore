@@ -7,7 +7,6 @@ bin/*
 !bin/aegis-activate.js
 !bin/aegis-license-api.js
 !bin/aegis-secret-protect.js
-!bin/aegis-telemetry.js
 !bin/aegis-core.js
 dist/
 *.exe
