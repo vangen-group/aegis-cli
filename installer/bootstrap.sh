@@ -10,7 +10,17 @@ for f in installer/server.mjs installer/assets.mjs install.sh; do
 done
 NODE_BIN="${AEGIS_INSTALLER_NODE:-}"
 [ -z "$NODE_BIN" ] && NODE_BIN="$(command -v node || true)"
-[ -n "$NODE_BIN" ] || { echo "bootstrap: no node found — install Node.js, or set AEGIS_INSTALLER_NODE" >&2; exit 1; }
+if [ -z "$NODE_BIN" ]; then
+    # The bundle does not ship Node: a fresh WSL Ubuntu has none yet.
+    {
+        echo "bootstrap: falta Node.js / Node.js is missing."
+        echo "  En esta terminal de Ubuntu (WSL) / in this Ubuntu (WSL) terminal:"
+        echo "    sudo apt update && sudo apt install -y nodejs"
+        echo "  Despues volve a abrir el instalador / then open the installer again."
+        echo "  (O apunta AEGIS_INSTALLER_NODE a un node existente / or point AEGIS_INSTALLER_NODE at an existing node.)"
+    } >&2
+    exit 1
+fi
 # Pre-authenticate sudo NOW, on a clean TTY, before any piped output can
 # race with the password prompt (the owner's password failed twice because
 # the provisioning log wrote to the same terminal while sudo was reading).

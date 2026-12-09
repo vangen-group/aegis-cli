@@ -135,3 +135,31 @@ test('macOS does not get the LUKS tools check', () => {
     const mac = collectPrereqs({ platform: 'darwin', runner: toolRunner([]) });
     assert.ok(!mac.some((p) => p.id === 'luks-tools'));
 });
+
+// The Docker hint must match where the installer runs: inside WSL the usual
+// miss is Docker Desktop's WSL integration for this distro (the `docker`
+// command does not even exist in Ubuntu without it), and on Linux it is
+// Docker Engine. The generic Desktop hint used to win on every platform.
+const noDocker = () => ({ status: 1, stdout: '', stderr: '' });
+
+test('windows-wsl: a missing Docker points at the WSL integration toggle', () => {
+    for (const lang of ['es', 'en']) {
+        const docker = collectPrereqs({ platform: 'windows-wsl', lang, runner: noDocker }).find((p) => p.id === 'docker');
+        assert.equal(docker.state, 'missing');
+        assert.match(docker.hint, /Settings → Resources → WSL Integration/);
+        assert.match(docker.hint, /docker info/);
+    }
+});
+
+test('linux: a missing Docker points at Docker Engine, not Docker Desktop', () => {
+    const docker = collectPrereqs({ platform: 'linux', lang: 'en', runner: noDocker }).find((p) => p.id === 'docker');
+    assert.match(docker.hint, /Docker Engine/);
+    assert.doesNotMatch(docker.hint, /Docker Desktop/);
+});
+
+test('win32 and macOS keep the Docker Desktop hint', () => {
+    for (const platform of ['win32', 'darwin']) {
+        const docker = collectPrereqs({ platform, lang: 'en', runner: noDocker }).find((p) => p.id === 'docker');
+        assert.match(docker.hint, /install Docker Desktop/);
+    }
+});
