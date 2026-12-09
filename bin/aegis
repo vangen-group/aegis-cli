@@ -3613,53 +3613,21 @@ cmd_allow_list() {
         return 1
     fi
 
-    log "effective list:  $(tildify "$AEGIS_ALLOWLIST_FILE")"
-    log "your own entries: $(tildify "$AEGIS_ALLOWLIST_CUSTOM_FILE")"
-    echo
-
-    local own fixed detail=""
-    own="$(awk -F'\t' '$2 == "own" { print $1 }' "$origins")"
-    fixed="$(awk -F'\t' '$2 != "own" { print $1 "\t" $2 }' "$origins")"
-    if [[ -f "$AEGIS_ALLOWLIST_CUSTOM_FILE" ]] && command -v node >/dev/null 2>&1 && [[ -f "$ALLOWLIST_JS" ]]; then
-        detail="$(node "$ALLOWLIST_JS" detail "$AEGIS_ALLOWLIST_CUSTOM_FILE" 2>/dev/null || true)"
+    # Rendered by src/commands/allow-list.ts (launcher-ts-migration T3).
+    if ! command -v node >/dev/null 2>&1 || [[ ! -f "$CORE_JS" ]]; then
+        err "'aegis allow list' needs Node.js and aegis-core.js next to the launcher; install Node.js or run 'aegis update'."
+        exit 1
     fi
-
-    if [[ -n "$own" ]]; then
-        log "yours:"
-        while IFS= read -r d; do
-            [[ -n "$d" ]] || continue
-            local extra=""
-            extra="$(printf '%s\n' "$detail" |
-                awk -F'\t' -v d="$d" '$1 == d { printf "%s%s%s%s", $2, ($3 ? " — " $3 : ""), ($4 ? " (" $4 ")" : ""), ($5 ? " expires " $5 : "") }')"
-            printf '  %-36s %s\n' "$d" "${extra:-active}"
-        done <<<"$own"
-        echo
-    else
-        log "yours: (none — they go in $(tildify "$AEGIS_ALLOWLIST_CUSTOM_FILE"))"
-        echo
+    local tmp rc=0
+    tmp="$(mktemp -d)"
+    if [[ -f "$AEGIS_ALLOWLIST_CUSTOM_FILE" && -f "$ALLOWLIST_JS" ]]; then
+        node "$ALLOWLIST_JS" detail "$AEGIS_ALLOWLIST_CUSTOM_FILE" > "${tmp}/detail" 2>/dev/null || true
     fi
-
-    local dbs
-    dbs="$(printf '%s\n' "$detail" | awk -F'\t' '$1 ~ / \[db\]$/ { printf "  %-36s %s%s\n", substr($1, 1, length($1) - 5), $2, ($3 ? " — " $3 : "") }')"
-    if [[ -n "$dbs" ]]; then
-        log "databases (dbports):"
-        printf '%s\n' "$dbs"
-        echo
-    fi
-    local legacy
-    legacy="$(printf '%s\n' "$detail" | awk -F'\t' '$2 ~ /^ignored/ { printf "  %-36s %s\n", $1, $2 }')"
-    if [[ -n "$legacy" ]]; then
-        log "ignored (legacy port entries — never opened; a database: 'aegis allow migrate'; otherwise 'aegis allow remove <host>'):"
-        printf '%s\n' "$legacy"
-        echo
-    fi
-
-    log "from the template (fixed, and by language when that language is in the manifest):"
-    if [[ -n "$fixed" ]]; then
-        printf '%s\n' "$fixed" | awk -F'\t' '{ printf "  %-36s %s\n", $1, $2 }'
-    fi
-    echo
-    log "total: $(printf '%s\n' "$fixed" | grep -c . || true) from the template + $(printf '%s\n' "$own" | grep -c . || true) yours"
+    node "$(_to_native_path "$CORE_JS")" allow-list \
+        --origins "$(_to_native_path "$origins")" --detail "$(_to_native_path "${tmp}/detail")" \
+        --custom-file "$(_to_native_path "$AEGIS_ALLOWLIST_CUSTOM_FILE")" --home "$(_to_native_path "$HOME")" || rc=$?
+    rm -rf "$tmp"
+    return "$rc"
 }
 
 
@@ -6010,18 +5978,21 @@ ssh_vault_keys() {
 
 cmd_ssh_list() {
     cmd_allow_need_node || exit 1
-    local keys k where any=0
-    keys="$(ssh_vault_keys)"
-    while IFS= read -r k; do
-        [[ -n "$k" ]] || continue
-        any=1
-        if where="$(node "$ALLOWLIST_JS" ssh-get "$AEGIS_ALLOWLIST_CUSTOM_FILE" "$k" 2>/dev/null)"; then
-            printf '%s\t%s\n' "$k" "${where/$'\t'/:}"
-        else
-            printf '%s\t%s\n' "$k" "no SSH port open (aegis ssh set ${k} --host <host> [--port <p>])"
-        fi
-    done <<<"$keys"
-    [[ "$any" -eq 1 ]] || log "no SSH keys in the vault yet: aegis ssh new <name> --host <host>"
+    if [[ ! -f "$CORE_JS" ]]; then
+        err "'aegis ssh list' needs aegis-core.js next to the launcher; run 'aegis update'."
+        exit 1
+    fi
+    # Rendered by src/commands/ssh-list.ts (launcher-ts-migration T3): key
+    # names from the vault (never their content) + the SSH servers the
+    # allowlist opens for them.
+    local tmp rc=0
+    tmp="$(mktemp -d)"
+    ssh_vault_keys > "${tmp}/keys" || true
+    node "$ALLOWLIST_JS" sshs "$AEGIS_ALLOWLIST_CUSTOM_FILE" > "${tmp}/servers" 2>/dev/null || true
+    node "$(_to_native_path "$CORE_JS")" ssh-list \
+        --keys "$(_to_native_path "${tmp}/keys")" --servers "$(_to_native_path "${tmp}/servers")" || rc=$?
+    rm -rf "$tmp"
+    return "$rc"
 }
 
 cmd_ssh_show() {
@@ -6333,18 +6304,51 @@ EOF
 }
 
 # Names, sizes and dates — metadata only, never content.
+# Machine-readable vault listing for `aegis secret list`: one line per file,
+# "kind<TAB>sealed|clear<TAB>keys/<path>", and "data<TAB>-<TAB>data/<dir>" for
+# data/. Same kind and at-rest rules as LIST_MARK_SH above (which the T39
+# migration test extracts, so it stays as it is). Never reads more than 8
+# bytes of a file, and never prints content.
+SECRET_LIST_SH='
+base=$1
+if [ -d "$base/keys" ]; then
+    find "$base/keys" -mindepth 1 -type f | sort | while IFS= read -r f; do
+        rel=${f#"$base"/}
+        r=${rel#keys/}
+        case $r in
+            git-ssh/*) k=git-ssh ;;
+            server/*) k=server ;;
+            env/*) k=env ;;
+            ssh/*) k=legacy-ssh ;;
+            servers/*) k=legacy-servers ;;
+            envs/*) k=legacy-envs ;;
+            */*) k=other ;;
+            *) k=token ;;
+        esac
+        if [ "$(head -c 8 "$f" 2>/dev/null)" = U2FsdGVk ]; then s=sealed; else s=clear; fi
+        printf "%s\t%s\t%s\n" "$k" "$s" "$rel"
+    done
+fi
+if [ -d "$base/data" ]; then
+    find "$base/data" -mindepth 1 -maxdepth 2 -type d | sort | while IFS= read -r d; do
+        printf "data\t-\t%s\n" "${d#"$base"/}"
+    done
+fi
+'
+
 cmd_secret_list() {
-    log "vault ${AEGIS_VAULT_VOLUME}, read-only through a throwaway container"
-    vault_run ro sh -c "$LIST_MARK_SH" sh /vault
-    echo
-    vault_run ro sh -c '
-        echo "not secret (data/), kept as-is:"
-        if [ -d /vault/data ] && [ -n "$(ls -A /vault/data 2>/dev/null)" ]; then
-            find /vault/data -mindepth 1 -maxdepth 2 -type d 2>/dev/null | sort | sed "s#/vault/##; s/^/  /"
-        else
-            echo "  (empty)"
-        fi
-    '
+    # Rendered by src/commands/secret-list.ts (launcher-ts-migration T3).
+    if ! command -v node >/dev/null 2>&1 || [[ ! -f "$CORE_JS" ]]; then
+        err "'aegis secret list' needs Node.js and aegis-core.js next to the launcher; install Node.js or run 'aegis update'."
+        exit 1
+    fi
+    local tmp rc=0
+    tmp="$(mktemp -d)"
+    vault_run ro sh -c "$SECRET_LIST_SH" sh /vault > "${tmp}/listing" || true
+    node "$(_to_native_path "$CORE_JS")" secret-list \
+        --vault "$AEGIS_VAULT_VOLUME" --listing "$(_to_native_path "${tmp}/listing")" || rc=$?
+    rm -rf "$tmp"
+    return "$rc"
 }
 
 # One secret's content, on purpose and with an explicit confirmation: it travels
