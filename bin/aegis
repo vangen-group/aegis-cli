@@ -905,12 +905,12 @@ GENERATED_DIR="${AEGIS_WORKSTATION_DIR%/}/.devcontainer/generated"
 BUILD_LOG_DIR="${AEGIS_BUILD_LOG_DIR:-$HOME/.aegis/logs}"
 
 # Sync contract: same set as the language loops in generate-build-context.sh,
-# generate-allowlist.sh and LANGS in src/lib/env-manifest.ts (test/registry-sync.test.js).
+# generate-allowlist.sh and LANGS in src/infrastructure/env-manifest.ts (test/registry-sync.test.js).
 ALL_LANGS="go node python dotnet java"
 # Opt-in tools baked into the image when turned on (`aegis tool add <name>`):
 # gh/az/railway are CLIs, chromium is the Debian browser + fonts Playwright
 # uses through CHROMIUM_EXECUTABLE for page.pdf() and screenshots.
-# Sync contract: same set as TOOLS in src/lib/env-manifest.ts (test/registry-sync.test.js).
+# Sync contract: same set as TOOLS in src/infrastructure/env-manifest.ts (test/registry-sync.test.js).
 ALL_TOOLS="gh az railway chromium"
 
 # T28: the signed license token and the public keys accepted for it. The
@@ -3613,7 +3613,7 @@ cmd_allow_list() {
         return 1
     fi
 
-    # Rendered by src/commands/allow-list.ts (launcher-ts-migration T3).
+    # Rendered by src/interfaces/cli/commands/allow-list.ts (launcher-ts-migration T3).
     if ! command -v node >/dev/null 2>&1 || [[ ! -f "$CORE_JS" ]]; then
         err "'aegis allow list' needs Node.js and aegis-core.js next to the launcher; install Node.js or run 'aegis update'."
         exit 1
@@ -4117,7 +4117,7 @@ cmd_license() {
         err "the configuration is incomplete - the accepted license keys are missing: $AEGIS_LICENSE_KEYS_FILE"
         exit 1
     fi
-    # The Ed25519 check stays in aegis-license.js; src/commands/license.ts only
+    # The Ed25519 check stays in aegis-license.js; src/interfaces/cli/commands/license.ts only
     # decides what its report shows: license_id and activation are masked
     # unless --show-id (the license id activates a machine, and this output
     # ends up in screenshots and tickets). Exit code and stderr are untouched.
@@ -5982,7 +5982,7 @@ cmd_ssh_list() {
         err "'aegis ssh list' needs aegis-core.js next to the launcher; run 'aegis update'."
         exit 1
     fi
-    # Rendered by src/commands/ssh-list.ts (launcher-ts-migration T3): key
+    # Rendered by src/interfaces/cli/commands/ssh-list.ts (launcher-ts-migration T3): key
     # names from the vault (never their content) + the SSH servers the
     # allowlist opens for them.
     local tmp rc=0
@@ -6337,7 +6337,7 @@ fi
 '
 
 cmd_secret_list() {
-    # Rendered by src/commands/secret-list.ts (launcher-ts-migration T3).
+    # Rendered by src/interfaces/cli/commands/secret-list.ts (launcher-ts-migration T3).
     if ! command -v node >/dev/null 2>&1 || [[ ! -f "$CORE_JS" ]]; then
         err "'aegis secret list' needs Node.js and aegis-core.js next to the launcher; install Node.js or run 'aegis update'."
         exit 1
@@ -7153,7 +7153,7 @@ ensure_sandbox_template() {
 }
 
 # `aegis status`: docker runs here (compose needs its exact env and files) and
-# hands machine-readable output to src/commands/status.ts, which decides what
+# hands machine-readable output to src/interfaces/cli/commands/status.ts, which decides what
 # is shown (launcher-ts-migration T3): service, state, health, CPU and memory
 # by name; no container ids, commands, image references or port bindings; home
 # paths as ~. Status output ends up in screenshots and tickets.
@@ -8640,7 +8640,7 @@ cmd_remove_tool() {
 cmd_version() {
     local here
     here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-    # launcher-ts-migration T3: the logic lives in src/commands/version.ts
+    # launcher-ts-migration T3: the logic lives in src/interfaces/cli/commands/version.ts
     # (license state via aegis-license.js, exactly as the gate reads it).
     if command -v node >/dev/null 2>&1 && [[ -f "$CORE_JS" ]]; then
         node "$(_to_native_path "$CORE_JS")" version \
@@ -8668,7 +8668,7 @@ cmd_version() {
 cmd_telemetry() {
     local sub="${1:-status}"
     [[ $# -gt 0 ]] && shift || true
-    # launcher-ts-migration T3: src/commands/telemetry.ts, inside aegis-core.js.
+    # launcher-ts-migration T3: src/interfaces/cli/commands/telemetry.ts, inside aegis-core.js.
     if [[ ! -f "$CORE_JS" ]]; then
         err "aegis-core.js is missing next to the launcher ($(tildify "$CORE_JS")); run 'aegis update'."
         exit 1
@@ -8969,7 +8969,7 @@ AEGIS_BANNER
     return 0
 }
 
-# `aegis help`: the documents live in TypeScript (src/commands/help.ts,
+# `aegis help`: the documents live in TypeScript (src/interfaces/cli/commands/help.ts,
 # launcher-ts-migration T3). The launcher passes the license state: the full
 # document when licensed, the pre-activation one otherwise, plus what still
 # works when the license expired.
@@ -9692,7 +9692,7 @@ main() {
 }
 
 # The closest top-level command to a mistyped one, or nothing. Migrated to
-# TypeScript (src/commands/suggest.ts, launcher-ts-migration T2): the logic
+# TypeScript (src/interfaces/cli/commands/suggest.ts, launcher-ts-migration T2): the logic
 # lives in aegis-core.js next to this launcher. No node or no aegis-core.js
 # just means no suggestion; the unknown-command error stands on its own.
 suggest_command() {
@@ -9885,7 +9885,7 @@ _telemetry_on_exit() {
     return 0
 }
 
-# Command names follow ONE standard, `aegis <noun> <verb>` (src/lib/commands.ts).
+# Command names follow ONE standard, `aegis <noun> <verb>` (src/domain/commands.ts).
 # Old spellings ('aegis env add', 'aegis secret add', ...) still work:
 # they are rewritten here, before the license gate, telemetry and dispatch,
 # and the rewrite says the new name. NUL-separated so any argument survives;

@@ -1,4 +1,4 @@
-// GENERATED from src/ by scripts/build-core.sh — do not edit. Source: src/main.ts
+// GENERATED from src/ by scripts/build-core.sh — do not edit. Source: src/interfaces/cli/main.ts
 "use strict";
 var __defProp = Object.defineProperty;
 var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -18,14 +18,14 @@ var __copyProps = (to, from, except, desc) => {
 };
 var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-// src/main.ts
+// src/interfaces/cli/main.ts
 var main_exports = {};
 __export(main_exports, {
   main: () => main2
 });
 module.exports = __toCommonJS(main_exports);
 
-// src/commands/allow-list.ts
+// src/interfaces/cli/commands/allow-list.ts
 var allow_list_exports = {};
 __export(allow_list_exports, {
   allowListText: () => allowListText,
@@ -35,7 +35,7 @@ __export(allow_list_exports, {
 });
 var import_node_fs = require("node:fs");
 
-// src/lib/ui.ts
+// src/interfaces/cli/ui.ts
 var plain = (s) => s;
 var PLAIN = { bold: plain, dim: plain, warn: plain, ok: plain };
 var sgr = (code) => (s) => `\x1B[${code}m${s}\x1B[0m`;
@@ -91,7 +91,7 @@ function parseFlags(cmd, args) {
   return o;
 }
 
-// src/commands/allow-list.ts
+// src/interfaces/cli/commands/allow-list.ts
 function parseDetail(detail) {
   const out = [];
   for (const line of detail.split("\n")) {
@@ -189,13 +189,13 @@ function run(args) {
   return 0;
 }
 
-// src/commands/canonical.ts
+// src/interfaces/cli/commands/canonical.ts
 var canonical_exports = {};
 __export(canonical_exports, {
   run: () => run2
 });
 
-// src/lib/commands.ts
+// src/domain/commands.ts
 var ALIASES = [
   { from: ["add", "environment"], to: ["env", "add"] },
   { from: ["remove", "environment"], to: ["env", "rm"] },
@@ -220,7 +220,7 @@ function canonicalize(argv) {
   return { argv: [...argv] };
 }
 
-// src/commands/canonical.ts
+// src/interfaces/cli/commands/canonical.ts
 function run2(args) {
   const c = canonicalize(args);
   if (c.renamed) {
@@ -231,7 +231,7 @@ function run2(args) {
   return 0;
 }
 
-// src/commands/help.ts
+// src/interfaces/cli/commands/help.ts
 var help_exports = {};
 __export(help_exports, {
   CLIENT: () => CLIENT,
@@ -368,7 +368,7 @@ function run3(args) {
   return 0;
 }
 
-// src/commands/license-report.ts
+// src/interfaces/cli/commands/license-report.ts
 var license_report_exports = {};
 __export(license_report_exports, {
   maskReport: () => maskReport,
@@ -376,7 +376,7 @@ __export(license_report_exports, {
 });
 var import_node_fs2 = require("node:fs");
 
-// src/lib/mask.ts
+// src/domain/mask.ts
 function maskId(id) {
   const v = id.trim();
   if (v.length <= 8) return "****";
@@ -385,7 +385,7 @@ function maskId(id) {
   return `${prefix}****${v.slice(-4)}`;
 }
 
-// src/commands/license-report.ts
+// src/interfaces/cli/commands/license-report.ts
 var MASKED_FIELDS = ["license_id:", "activation:"];
 function maskReport(report, showId = false) {
   if (showId) return report;
@@ -408,7 +408,7 @@ function run4(args) {
   return 0;
 }
 
-// src/commands/status.ts
+// src/interfaces/cli/commands/status.ts
 var status_exports = {};
 __export(status_exports, {
   run: () => run5,
@@ -525,7 +525,7 @@ function run5(args) {
   return 0;
 }
 
-// src/commands/secret-list.ts
+// src/interfaces/cli/commands/secret-list.ts
 var secret_list_exports = {};
 __export(secret_list_exports, {
   parseVault: () => parseVault,
@@ -589,7 +589,7 @@ function run6(args) {
   return 0;
 }
 
-// src/commands/ssh-list.ts
+// src/interfaces/cli/commands/ssh-list.ts
 var ssh_list_exports = {};
 __export(ssh_list_exports, {
   run: () => run7,
@@ -645,7 +645,7 @@ function run7(args) {
   return 0;
 }
 
-// src/commands/suggest.ts
+// src/interfaces/cli/commands/suggest.ts
 var suggest_exports = {};
 __export(suggest_exports, {
   TOP_LEVEL_COMMANDS: () => TOP_LEVEL_COMMANDS,
@@ -653,7 +653,7 @@ __export(suggest_exports, {
   suggestCommand: () => suggestCommand
 });
 
-// src/lib/edit-distance.ts
+// src/domain/edit-distance.ts
 function editDistance(a, b) {
   let prev = Array.from({ length: b.length + 1 }, (_, j) => j);
   for (let i = 1; i <= a.length; i++) {
@@ -667,7 +667,7 @@ function editDistance(a, b) {
   return prev[b.length];
 }
 
-// src/commands/suggest.ts
+// src/interfaces/cli/commands/suggest.ts
 var TOP_LEVEL_COMMANDS = [
   "up",
   "shell",
@@ -721,14 +721,14 @@ function run8(args) {
   return 0;
 }
 
-// src/commands/telemetry.ts
+// src/interfaces/cli/commands/telemetry.ts
 var telemetry_exports = {};
 __export(telemetry_exports, {
   run: () => run9
 });
 var import_node_fs7 = require("node:fs");
 
-// src/lib/telemetry.ts
+// src/infrastructure/telemetry.ts
 var import_node_fs6 = require("node:fs");
 var import_node_os = require("node:os");
 var import_node_path2 = require("node:path");
@@ -760,7 +760,7 @@ var GROUP_COMMANDS = {
   // the rest are aliases of the same verbs under 'license'.
   account: ["license", "activate", "renew", "heartbeat", "retire"],
   license: ["show", "activate", "renew", "heartbeat", "retire"],
-  // `aegis <noun> <verb>` (src/lib/commands.ts): the launcher normalizes old
+  // `aegis <noun> <verb>` (src/domain/commands.ts): the launcher normalizes old
   // spellings BEFORE telemetry, so only canonical names are ever counted.
   env: ["list", "add", "rm", "rebuild"],
   tool: ["list", "add", "rm"],
@@ -1042,7 +1042,7 @@ function disable() {
   return { ok: true, message: "telemetry is off (the stored token was removed)" };
 }
 
-// src/commands/telemetry.ts
+// src/interfaces/cli/commands/telemetry.ts
 function parseArgs(argv) {
   const o = {};
   for (let i = 0; i < argv.length; i++) {
@@ -1098,14 +1098,14 @@ async function run9(args) {
   }
 }
 
-// src/commands/version.ts
+// src/interfaces/cli/commands/version.ts
 var version_exports = {};
 __export(version_exports, {
   run: () => run10,
   versionText: () => versionText
 });
 
-// src/lib/license.ts
+// src/infrastructure/license.ts
 var import_node_fs8 = require("node:fs");
 var import_node_child_process = require("node:child_process");
 function licenseState(paths, nodeBin = process.execPath) {
@@ -1117,7 +1117,7 @@ function licenseState(paths, nodeBin = process.execPath) {
   return "none";
 }
 
-// src/lib/versions.ts
+// src/infrastructure/versions.ts
 var import_node_fs9 = require("node:fs");
 var import_node_path3 = require("node:path");
 function cliVersion(cliDir) {
@@ -1137,7 +1137,7 @@ function productVersion(workstationDir) {
   return void 0;
 }
 
-// src/commands/version.ts
+// src/interfaces/cli/commands/version.ts
 function versionText(inputs, state = licenseState(inputs)) {
   const cli = cliVersion(inputs.cliDir) ?? "unknown (reinstall the CLI so VERSION lands next to aegis)";
   let out = `aegis CLI          ${cli}
@@ -1179,7 +1179,7 @@ function run10(args) {
   return 0;
 }
 
-// src/main.ts
+// src/interfaces/cli/main.ts
 var COMMANDS = {
   canonical: canonical_exports,
   "allow-list": allow_list_exports,

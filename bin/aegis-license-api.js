@@ -318,7 +318,7 @@ async function rotateCredentialIfNeeded(apiUrl, credentialFile, credential, pars
 // seat was revoked, rotated out, or never existed is the service's knowledge
 // (SEC-17 keeps those indistinguishable), so the remedy is the same and the
 // message names no cause: re-activate.
-// Same rule as src/lib/mask.ts (kept in sync by test/ts/license-report.test.ts):
+// Same rule as src/domain/mask.ts (kept in sync by test/ts/license-report.test.ts):
 // short type prefix + last 4 characters.
 function maskId(id) {
     const v = String(id || '').trim();
@@ -459,7 +459,7 @@ async function main() {
             }
         }
         report([
-            // Masked like `aegis license` shows them (src/lib/mask.ts): the
+            // Masked like `aegis license` shows them (src/domain/mask.ts): the
             // license id activates a machine and this ends up in tickets.
             'seat released: license_id=' + maskId(r.parsed && r.parsed.license_id || credential.license_id)
                 + ' activation_id=' + maskId(r.parsed && r.parsed.activation_id || credential.activation_id),

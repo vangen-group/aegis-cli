@@ -69,7 +69,7 @@ class ExitSignal {
     constructor(code) { this.code = code; }
 }
 
-// Same rule as src/lib/mask.ts (kept in sync by test/ts/license-report.test.ts):
+// Same rule as src/domain/mask.ts (kept in sync by test/ts/license-report.test.ts):
 // short type prefix + last 4 characters. The license id activates a machine,
 // and this summary ends up in screenshots and tickets.
 function maskId(id) {
