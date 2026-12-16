@@ -281,7 +281,7 @@ Advanced commands:
   aegis env add <lang> [version...]
                                    Add a language: java, dotnet, node, go, python, cpp
   aegis env rm <lang> [version]    Remove a language or one of its versions
-  aegis tool add <name>            Add an opt-in CLI: gh, az, railway, chromium
+  aegis tool add <name>            Add an opt-in CLI: gh, az, railway, chromium, browser
   aegis tool rm <name>             Take it out of the image again
   aegis profile use <path|name>    Store and apply the OpenCode provider profile
   aegis profile show|rm            Show the stored profile, or remove it

@@ -909,9 +909,11 @@ BUILD_LOG_DIR="${AEGIS_BUILD_LOG_DIR:-$HOME/.aegis/logs}"
 ALL_LANGS="go node python dotnet java"
 # Opt-in tools baked into the image when turned on (`aegis tool add <name>`):
 # gh/az/railway are CLIs, chromium is the Debian browser + fonts Playwright
-# uses through CHROMIUM_EXECUTABLE for page.pdf() and screenshots.
+# uses through CHROMIUM_EXECUTABLE for page.pdf() and screenshots, browser is
+# the @playwright/mcp server the agents drive that chromium with (it needs
+# chromium: aegis-env.js set-tool turns chromium on with it).
 # Sync contract: same set as TOOLS in src/infrastructure/env-manifest.ts (test/registry-sync.test.js).
-ALL_TOOLS="gh az railway chromium"
+ALL_TOOLS="gh az railway chromium browser"
 
 # T28: the signed license token and the public keys accepted for it. The
 # license travels with the rest of the host's credentials (the location T28
@@ -8552,7 +8554,7 @@ cmd_remove_environment() {
     env_rebuild_and_apply
 }
 
-# --- Opt-in tools (gh, az, railway, chromium) -------------------------------
+# --- Opt-in tools (gh, az, railway, chromium, browser) -------------------------------
 # Same model as cpp: one boolean per tool in the manifest, and the image is
 # rebuilt from it. `aegis tool add` / `aegis tool rm` without a name list
 # the tools and whether each one is on.
@@ -8617,6 +8619,21 @@ tool_set_and_rebuild() {
         BUILD_UNDO="aegis tool add $tool --yes"
     fi
     env_rebuild_and_apply
+    if [[ "$tool" == "browser" ]]; then
+        register_browser_mcp_in_container
+    fi
+}
+
+# The MCP server "browser" lives in the agents' own config files in the home
+# volume, which configure-workstation.sh writes only once (its marker), so a
+# browser turned on or off later is (un)registered here, in the container just
+# recreated by the rebuild. A failure is a warning: the image is already right.
+register_browser_mcp_in_container() {
+    log "registering the browser MCP server for Claude Code and opencode."
+    if ! MSYS_NO_PATHCONV=1 docker exec "$DEV_CONTAINER" \
+        bash /usr/local/share/aegis/register-browser-mcp.sh; then
+        err "WARNING: register-browser-mcp.sh failed — run it inside the container: bash /usr/local/share/aegis/register-browser-mcp.sh"
+    fi
 }
 
 cmd_add_tool() {
