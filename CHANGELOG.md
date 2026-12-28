@@ -2,6 +2,19 @@
 
 All notable changes to the Aegis CLI are documented here.
 
+## [0.7.0](https://github.com/vangen-group/aegis-cli/compare/v0.6.42...v0.7.0) (2026-12-28)
+
+
+### Features
+
+* **install:** atomic install with rollback, and --uninstall ([#79](https://github.com/vangen-group/aegis-cli/issues/79)) ([dec5149](https://github.com/vangen-group/aegis-cli/commit/dec5149705d7109b2b27b9d4249515b09ab3d65d))
+
+
+### Bug Fixes
+
+* **installer:** sign the wizard zips, require Node 18, stop the sudo keep-alive ([#78](https://github.com/vangen-group/aegis-cli/issues/78)) ([8c8c0e0](https://github.com/vangen-group/aegis-cli/commit/8c8c0e0ccc7bb149608f3c449b8e93fecff24f97))
+* **install:** resume and re-run work, pin the signer, check prerequisites ([#76](https://github.com/vangen-group/aegis-cli/issues/76)) ([aa18b53](https://github.com/vangen-group/aegis-cli/commit/aa18b53b0b773dab616959b92d7e548c6f4d7c3d))
+
 ## [0.6.30](https://github.com/vangen-group/aegis-cli/compare/v0.6.29...v0.6.30) (2026-12-09)
 
 
