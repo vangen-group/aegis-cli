@@ -122,6 +122,19 @@ test('a failed signature check installs nothing and exits non-zero', () => {
     } finally { sb.cleanup(); }
 });
 
+test('a download that failed verification is fetched again on the next run', () => {
+    const sb = sandbox();
+    try {
+        assert.notEqual(install(sb, { FAKE_COSIGN_FAIL: '1' }).status, 0);
+        const before = sb.curlCalls().filter((c) => c.includes('aegis-cli.tar.gz ')).length;
+        const r = install(sb);
+        assert.equal(r.status, 0, r.stderr);
+        assert.doesNotMatch(r.stderr, /skipped download/);
+        assert.equal(sb.curlCalls().filter((c) => c.includes('aegis-cli.tar.gz ')).length, before + 1, 'tarball downloaded again');
+        assert.ok(fs.existsSync(sb.installed));
+    } finally { sb.cleanup(); }
+});
+
 test('the signer must be the release workflow of this repository, not any workflow', () => {
     const sb = sandbox();
     try {

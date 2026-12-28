@@ -136,7 +136,7 @@ step_resolve_release() {
         # rate limit and no JSON parsing.
         local effective
         effective="$(curl "${CURL_OPTS[@]}" -o /dev/null -w '%{url_effective}' "https://github.com/${REPO}/releases/latest")" \
-            || die "could not reach github.com to resolve the latest release (check your network or proxy)"
+            || die "could not resolve the latest release from github.com/${REPO} (network, proxy, or no published release; set AEGIS_CLI_VERSION=vX.Y.Z to pin one)"
         tag="${effective##*/}"
     fi
     [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] \
@@ -165,7 +165,13 @@ step_verify() {
         --certificate-oidc-issuer https://token.actions.githubusercontent.com \
         --certificate-identity-regexp "^https://github.com/${REPO}/\.github/workflows/release\.yml@refs/(tags/${tag//./\\.}|heads/master)$" \
         "${WORK}/aegis-cli.tar.gz" \
-        || die "signature verification FAILED — this ${tag} tarball was not signed by the release workflow of github.com/${REPO}. Nothing was installed."
+        || {
+            # Never keep a download that failed verification: the next run
+            # must fetch it again instead of re-checking the same bad file.
+            rm -f "${WORK}/aegis-cli.tar.gz" "${WORK}/aegis-cli.tar.gz.cosign.bundle"
+            journal_unmark download
+            die "signature verification FAILED — this ${tag} tarball was not signed by the release workflow of github.com/${REPO}. Nothing was installed."
+        }
     log "signature verified — signed by the release workflow of github.com/${REPO}"
     log "[step] finished verify"
 }
@@ -205,6 +211,11 @@ step_still_valid() {
         download) [[ -s "${WORK}/aegis-cli.tar.gz" && -s "${WORK}/aegis-cli.tar.gz.cosign.bundle" ]] ;;
         *) return 1 ;;
     esac
+}
+journal_unmark() {
+    [[ -f "$JOURNAL" ]] || return 0
+    grep -vx "done $1" "$JOURNAL" > "${JOURNAL}.tmp" || true
+    mv "${JOURNAL}.tmp" "$JOURNAL"
 }
 run_step() {
     local id="$1" fn
