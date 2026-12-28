@@ -13,6 +13,9 @@
 #   AEGIS_CLI_VERSION       Pin to an exact tag (vX.Y.Z). Default: latest.
 #   AEGIS_CLI_INSTALL_DIR   Where to extract. Default: $HOME/bin.
 #
+# Uninstall (CLI files only, offline):
+#   curl -fsSL https://raw.githubusercontent.com/vangen-group/aegis-cli/master/install.sh | bash -s -- --uninstall
+#
 # cosign is pinned to v3.1.3 on purpose — the SAME version bin/aegis itself
 # uses to verify the workstation image (AEGIS_COSIGN_IMAGE). A
 # signer/verifier version mismatch is exactly the "no signatures found"
@@ -176,21 +179,87 @@ step_verify() {
     log "[step] finished verify"
 }
 
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/aegis-cli"
+MANIFEST="${AEGIS_CLI_MANIFEST:-${STATE_DIR}/installed-files}"
+
 step_extract_install() {
     log "[step] started extract-install"
-    # --- 6. Extract (flat archive -> install dir) and make aegis executable. ----
+    # --- 6. Install atomically. The archive is flat: every member must be a
+    #        plain file name. It is staged next to the install dir (same
+    #        filesystem, so each mv is atomic), the files it replaces are
+    #        backed up, and any failure puts the previous files back. ---------
     install_dir="${AEGIS_CLI_INSTALL_DIR:-${HOME}/bin}"
     mkdir -p "${install_dir}"
-    tar -xzf "${WORK}/aegis-cli.tar.gz" -C "${install_dir}"
-    chmod +x "${install_dir}/aegis"
+
+    local names name stage backup failed=""
+    names="$(tar -tzf "${WORK}/aegis-cli.tar.gz")" || die "could not read the release archive"
+    while IFS= read -r name; do
+        [[ "$name" =~ ^[A-Za-z0-9._-]+$ && "$name" != "." && "$name" != ".." ]] \
+            || die "unsafe file name in the release archive: '${name}' — nothing was installed"
+    done <<< "$names"
+    grep -qx "aegis" <<< "$names" || die "the release archive has no aegis launcher — nothing was installed"
+
+    stage="$(mktemp -d "${install_dir}/.aegis-cli-stage.XXXXXX")" || die "could not create a staging directory in ${install_dir}"
+    backup="$(mktemp -d "${install_dir}/.aegis-cli-backup.XXXXXX")" || { rm -rf "$stage"; die "could not create a backup directory in ${install_dir}"; }
+    tar -xzf "${WORK}/aegis-cli.tar.gz" -C "$stage" || { rm -rf "$stage" "$backup"; die "could not extract the release archive"; }
+    chmod +x "${stage}/aegis"
+
+    local -a moved=()
+    while IFS= read -r name; do
+        # Never move aside something that is not a file (a user's directory).
+        if [[ -e "${install_dir}/${name}" && ! -f "${install_dir}/${name}" ]]; then
+            failed="$name (a non-file with that name is in the way)"; break
+        fi
+        if [[ -e "${install_dir}/${name}" ]]; then
+            mv "${install_dir}/${name}" "${backup}/${name}" || { failed="$name"; break; }
+        fi
+        moved+=("$name")
+        mv "${stage}/${name}" "${install_dir}/${name}" || { failed="$name"; break; }
+    done <<< "$names"
+
+    if [[ -n "$failed" ]]; then
+        for name in "${moved[@]}"; do
+            [[ -e "${stage}/${name}" ]] || rm -rf "${install_dir:?}/${name}"
+            [[ -e "${backup}/${name}" ]] && mv "${backup}/${name}" "${install_dir}/${name}"
+        done
+        rm -rf "$stage" "$backup"
+        die "could not install ${failed} into ${install_dir}; the previous files restored"
+    fi
+    rm -rf "$stage" "$backup"
+
+    mkdir -p "$(dirname "$MANIFEST")"
+    printf '%s\n' "$names" > "${MANIFEST}.tmp" && mv "${MANIFEST}.tmp" "$MANIFEST"
+    printf '%s\n' "$install_dir" > "${MANIFEST}.dir"
 
     log "installed ${tag} to ${install_dir}"
     case ":${PATH}:" in
         *":${install_dir}:"*) ;;
-        *) log "NOTE: ${install_dir} is not on your PATH yet — add it in your shell profile (~/.bashrc, ~/.zshrc)" ;;
+        *) log "NOTE: ${install_dir} is not on your PATH yet. Add this line to ~/.bashrc or ~/.zshrc, then open a new terminal:"
+           log "  export PATH=\"${install_dir}:\$PATH\"" ;;
     esac
     log "next: ${install_dir}/aegis license activate <license-id>"
     log "[step] finished extract-install"
+}
+
+# --uninstall: remove exactly the files the last install recorded. Offline.
+# Containers, images, volumes (your code), the vault and ~/.aegis stay.
+uninstall() {
+    if [[ ! -f "$MANIFEST" ]]; then
+        log "nothing to uninstall (no install record at ${MANIFEST})"
+        return 0
+    fi
+    local dir name
+    dir="$(cat "${MANIFEST}.dir" 2>/dev/null || echo "${AEGIS_CLI_INSTALL_DIR:-${HOME}/bin}")"
+    while IFS= read -r name; do
+        [[ "$name" =~ ^[A-Za-z0-9._-]+$ && "$name" != "." && "$name" != ".." ]] || continue
+        if [[ -f "${dir}/${name}" ]]; then
+            rm -f "${dir:?}/${name}"
+            log "removed ${dir}/${name}"
+        fi
+    done < "$MANIFEST"
+    rm -f "$MANIFEST" "${MANIFEST}.dir" "$JOURNAL" "${JOURNAL}.tag"
+    log "aegis CLI uninstalled. Containers, volumes, images and ~/.aegis were not touched."
+    log "(to remove those too: aegis down before uninstalling, then docker volume ls / docker image ls)"
 }
 
 # S7 (resume): each finished step is recorded in a journal so a re-run
@@ -250,6 +319,11 @@ main() {
     # Finished: drop the cached downloads; the journal stays for the wizard.
     rm -rf "$WORK"
 }
+
+if [[ "${1:-}" == "--uninstall" ]]; then
+    uninstall
+    exit 0
+fi
 
 if [[ "${AEGIS_INSTALL_STEPS_ONLY:-}" == "1" ]]; then
     # Test hook: run only the network-free steps and exit. Pin the tag so
