@@ -34,7 +34,10 @@ live in `odd/tasks/install-wizard.md`.
      changes. Downloads are cached per tag under
      `~/.cache/aegis-cli/install/<tag>` (removed after a successful install);
      the signature check and the install itself run on every run, so a re-run
-     also repairs a damaged install.
+     also repairs a damaged install. The install is atomic (staged in the
+     install dir, previous files backed up and restored on failure) and
+     records its files in `~/.local/state/aegis-cli/installed-files`, which
+     `install.sh --uninstall` uses to remove exactly those files.
    - **Done** — the next journey: `aegis license activate <license-id>`.
 
 ## Language

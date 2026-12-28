@@ -87,6 +87,22 @@ aegis update --verbose  # also streams the detailed log
 | `AEGIS_CLI_VERSION` | latest release | Pin an exact tag, for example `v0.6.36` |
 | `AEGIS_CLI_INSTALL_DIR` | `$HOME/bin` | Installation directory |
 
+The installer is atomic: it stages the release next to the installation directory, refuses archive
+members that are not plain file names, and restores the previous files if any step fails. Running it
+again re-verifies the signature and repairs a damaged installation.
+
+### Uninstall
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/vangen-group/aegis-cli/master/install.sh | bash -s -- --uninstall
+```
+
+Removes only the CLI files recorded by the last installation (listed in
+`~/.local/state/aegis-cli/installed-files`). Containers, images, volumes (your code), the secrets vault
+and `~/.aegis` are not touched; run `aegis down` first if you also want the stack stopped. The list is
+written by `install.sh`; a file added later by `aegis update` is not in it, so re-run `install.sh`
+before uninstalling if you want those removed too.
+
 ## Repository layout
 
 ```

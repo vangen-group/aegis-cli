@@ -19,8 +19,9 @@ function exe(file, body) {
 }
 
 // A sandbox: HOME, stub curl and cosign that log their arguments, and a
-// release tarball holding a single `aegis` script.
-function sandbox() {
+// release tarball (default: a single `aegis` script). `members` builds a
+// custom tarball: { name: content } with tar's own names (paths allowed).
+function sandbox({ members } = {}) {
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aegis-install-'));
     const home = path.join(dir, 'home');
     const bin = path.join(dir, 'stubs');
@@ -28,9 +29,20 @@ function sandbox() {
     fs.mkdirSync(home);
     fs.mkdirSync(bin);
     fs.mkdirSync(fixture);
-    exe(path.join(fixture, 'aegis'), 'echo aegis-ok');
     const tarball = path.join(dir, 'aegis-cli.tar.gz');
-    spawnSync('tar', ['-czf', tarball, '-C', fixture, 'aegis']);
+    if (members) {
+        // --transform lets a member carry an unsafe name such as ../x.
+        const args = ['-czf', tarball, '-C', fixture];
+        Object.entries(members).forEach(([name, body], i) => {
+            const file = `m${i}`;
+            exe(path.join(fixture, file), body);
+            args.push(`--transform=s|^${file}$|${name}|`, file);
+        });
+        spawnSync('tar', args);
+    } else {
+        exe(path.join(fixture, 'aegis'), 'echo aegis-ok');
+        spawnSync('tar', ['-czf', tarball, '-C', fixture, 'aegis']);
+    }
     const curlLog = path.join(dir, 'curl.log');
     const cosignLog = path.join(dir, 'cosign.log');
     exe(path.join(bin, 'curl'), `
@@ -65,6 +77,8 @@ esac`);
     return {
         dir, home, env,
         installed: path.join(home, 'bin', 'aegis'),
+        binDir: path.join(home, 'bin'),
+        manifest: path.join(home, '.local', 'state', 'aegis-cli', 'installed-files'),
         journal: path.join(home, '.local', 'state', 'aegis-cli', 'install-state'),
         curlCalls: () => (fs.existsSync(curlLog) ? fs.readFileSync(curlLog, 'utf8').trim().split('\n').filter(Boolean) : []),
         verifyCalls: () => (fs.existsSync(cosignLog) ? fs.readFileSync(cosignLog, 'utf8').trim().split('\n').filter(Boolean) : []),
@@ -205,5 +219,101 @@ test('the checksum helper falls back to shasum when sha256sum is absent (macOS)'
         const bash = bashPath;
         assert.equal(spawnSync(bash, ['-c', script, 'x', good, file], { env: { PATH: tools } }).status, 0);
         assert.notEqual(spawnSync(bash, ['-c', script, 'x', '0'.repeat(64), file], { env: { PATH: tools } }).status, 0);
+    } finally { sb.cleanup(); }
+});
+
+// installer-atomic: files are swapped in only after the whole archive is
+// staged and checked; a failure restores what was there; a manifest records
+// what was installed so --uninstall removes exactly that.
+test('install records the files it installed and leaves other files in ~/bin alone', () => {
+    const sb = sandbox({ members: { aegis: 'echo new-aegis', 'aegis-core.js': '// core' } });
+    try {
+        fs.mkdirSync(sb.binDir, { recursive: true });
+        fs.writeFileSync(path.join(sb.binDir, 'other-tool'), 'keep me');
+        const r = install(sb);
+        assert.equal(r.status, 0, r.stderr);
+        assert.deepEqual(fs.readFileSync(sb.manifest, 'utf8').trim().split('\n').sort(), ['aegis', 'aegis-core.js']);
+        assert.equal(fs.readFileSync(path.join(sb.binDir, 'other-tool'), 'utf8'), 'keep me');
+        assert.deepEqual(fs.readdirSync(sb.binDir).filter((f) => f.startsWith('.aegis-cli')), [], 'no staging or backup left behind');
+    } finally { sb.cleanup(); }
+});
+
+test('an archive member with a path or ../ is refused and nothing is written', () => {
+    for (const bad of ['../escape', 'sub/dir-file']) {
+        const sb = sandbox({ members: { aegis: 'echo new', [bad]: 'x' } });
+        try {
+            const r = install(sb);
+            assert.notEqual(r.status, 0, bad);
+            assert.match(r.stderr, /unsafe file name in the release archive/);
+            assert.equal(fs.existsSync(sb.installed), false, `${bad}: nothing installed`);
+            assert.equal(fs.existsSync(path.join(sb.home, 'escape')), false);
+        } finally { sb.cleanup(); }
+    }
+});
+
+test('a failure while swapping files restores the previous install', () => {
+    const sb = sandbox({ members: { aegis: 'echo new-aegis', blocked: 'x' } });
+    try {
+        fs.mkdirSync(path.join(sb.binDir, 'blocked', 'inner'), { recursive: true });
+        fs.writeFileSync(sb.installed, '#!/bin/sh\necho old-aegis\n', { mode: 0o755 });
+        const r = install(sb);
+        assert.notEqual(r.status, 0);
+        assert.match(r.stderr, /previous files restored/);
+        assert.match(fs.readFileSync(sb.installed, 'utf8'), /old-aegis/, 'the old aegis is back');
+        assert.ok(fs.existsSync(path.join(sb.binDir, 'blocked', 'inner')), "the user's directory is untouched");
+        assert.deepEqual(fs.readdirSync(sb.binDir).filter((f) => f.startsWith('.aegis-cli')), []);
+    } finally { sb.cleanup(); }
+});
+
+test('--uninstall removes exactly the recorded files, offline, and is idempotent', () => {
+    const sb = sandbox({ members: { aegis: 'echo a', 'aegis-core.js': '// c' } });
+    try {
+        assert.equal(install(sb).status, 0);
+        fs.writeFileSync(path.join(sb.binDir, 'other-tool'), 'keep me');
+        const before = sb.curlCalls().length;
+        let r = spawnSync('bash', [INSTALL, '--uninstall'], { encoding: 'utf8', env: sb.env });
+        assert.equal(r.status, 0, r.stderr);
+        assert.equal(fs.existsSync(sb.installed), false);
+        assert.equal(fs.existsSync(path.join(sb.binDir, 'aegis-core.js')), false);
+        assert.equal(fs.readFileSync(path.join(sb.binDir, 'other-tool'), 'utf8'), 'keep me');
+        assert.equal(fs.existsSync(sb.manifest), false);
+        assert.match(r.stderr, /volumes, images and ~\/\.aegis were not touched/);
+        assert.equal(sb.curlCalls().length, before, 'no network');
+        r = spawnSync('bash', [INSTALL, '--uninstall'], { encoding: 'utf8', env: sb.env });
+        assert.equal(r.status, 0, r.stderr);
+        assert.match(r.stderr, /nothing to uninstall/);
+    } finally { sb.cleanup(); }
+});
+
+test('a symlink in the archive is refused and its target is not touched', () => {
+    const sb = sandbox();
+    try {
+        const victim = path.join(sb.dir, 'victim');
+        fs.writeFileSync(victim, 'data', { mode: 0o644 });
+        const src = path.join(sb.dir, 'symsrc');
+        fs.mkdirSync(src);
+        fs.symlinkSync(victim, path.join(src, 'aegis'));
+        spawnSync('tar', ['-czf', path.join(sb.dir, 'aegis-cli.tar.gz'), '-C', src, 'aegis']);
+        const r = install(sb);
+        assert.notEqual(r.status, 0);
+        assert.match(r.stderr, /not a regular file/);
+        assert.equal(fs.statSync(victim).mode & 0o777, 0o644, 'the link target keeps its mode');
+        assert.equal(fs.existsSync(sb.installed), false);
+    } finally { sb.cleanup(); }
+});
+
+test('a duplicate name in the archive is refused and the existing aegis survives', () => {
+    const sb = sandbox();
+    try {
+        const src = path.join(sb.dir, 'dupsrc');
+        fs.mkdirSync(src);
+        exe(path.join(src, 'aegis'), 'echo dup');
+        spawnSync('tar', ['-czf', path.join(sb.dir, 'aegis-cli.tar.gz'), '-C', src, 'aegis', 'aegis']);
+        fs.mkdirSync(sb.binDir, { recursive: true });
+        fs.writeFileSync(sb.installed, '#!/bin/sh\necho old-aegis\n', { mode: 0o755 });
+        const r = install(sb);
+        assert.notEqual(r.status, 0);
+        assert.match(r.stderr, /duplicate file name/);
+        assert.match(fs.readFileSync(sb.installed, 'utf8'), /old-aegis/);
     } finally { sb.cleanup(); }
 });
