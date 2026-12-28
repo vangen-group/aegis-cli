@@ -86,6 +86,17 @@ jobs:
             exit 1
           }
 
+      - name: "Installer tests: install-run.test.js"
+        if: ${{ !cancelled() }}
+        timeout-minutes: 3
+        run: |
+          set -o pipefail
+          node --test --test-timeout=120000 --test-force-exit tests/install-run.test.js 2>&1 | tee "test-install-run.test.js.log" || {
+            grep -E 'not ok|✖|AssertionError|actual:|expected:|Error' "test-install-run.test.js.log" | head -40 |
+              while IFS= read -r line; do echo "::error::$line"; done
+            exit 1
+          }
+
       - name: "Installer tests: install-steps.test.js"
         if: ${{ !cancelled() }}
         timeout-minutes: 3
