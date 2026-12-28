@@ -51,6 +51,26 @@ aegis --version
 Without a terminal, download the installer archive for your platform from the
 [latest release](https://github.com/vangen-group/aegis-cli/releases/latest), extract it and run
 **Install Aegis CLI**. The wizard bundles the same `install.sh`, so every signature check applies.
+The wizard needs Node.js 18 or newer inside WSL (Windows) or on macOS.
+
+Each archive is published with a `.sha256` checksum and a keyless cosign signature
+(`.cosign.bundle`). Check the archive before extracting it:
+
+```powershell
+# Windows (PowerShell): compare with the value in aegis-installer-windows.zip.sha256
+Get-FileHash .\aegis-installer-windows.zip -Algorithm SHA256
+```
+
+```bash
+# macOS or Linux
+shasum -a 256 -c aegis-installer-macos.zip.sha256
+# with cosign installed, also verify who signed it
+cosign verify-blob --bundle aegis-installer-macos.zip.cosign.bundle \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  --certificate-identity-regexp '^https://github.com/vangen-group/aegis-cli/\.github/workflows/release\.yml@refs/' \
+  aegis-installer-macos.zip
+```
+
 Details: [`docs/INSTALLER.md`](docs/INSTALLER.md).
 
 Later updates:
