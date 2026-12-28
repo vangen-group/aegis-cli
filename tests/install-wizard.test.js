@@ -227,3 +227,46 @@ test('bootstrap.sh without node says how to install it', () => {
         rmrf(dir);
     }
 });
+
+// installer-hardening: a node too old for the wizard (Ubuntu 22.04's apt
+// ships Node 12) is refused with a way out, instead of crashing in server.mjs.
+test('bootstrap.sh refuses a node older than 18 and says how to get a newer one', () => {
+    const dir = tempDir('aegis-wizard-oldnode-');
+    try {
+        fs.mkdirSync(path.join(dir, 'installer'), { recursive: true });
+        for (const f of ['installer/server.mjs', 'installer/assets.mjs', 'installer/bootstrap.sh', 'install.sh']) {
+            fs.copyFileSync(path.join(REPO_ROOT, f), path.join(dir, f));
+        }
+        const node = path.join(dir, 'old-node');
+        fs.writeFileSync(node, '#!/bin/sh\n[ "$1" = "-p" ] && { echo 12; exit 0; }\necho should-not-run; exit 0\n', { mode: 0o755 });
+        const r = spawnSync('/bin/sh', [path.join(dir, 'installer', 'bootstrap.sh')], {
+            encoding: 'utf8', env: { PATH: process.env.PATH, AEGIS_INSTALLER_NODE: node },
+        });
+        assert.notEqual(r.status, 0);
+        assert.match(r.stderr, /Node\.js 18/);
+        assert.match(r.stderr, /nodesource/i);
+        assert.doesNotMatch(r.stdout, /should-not-run/);
+    } finally {
+        rmrf(dir);
+    }
+});
+
+test('the sudo keep-alive loop ends when the wizard exits', () => {
+    const src = fs.readFileSync(path.join(REPO_ROOT, 'installer', 'bootstrap.sh'), 'utf8');
+    // exec keeps the PID, so $$ is the wizard itself: the loop checks it.
+    assert.match(src, /kill -0 "?\$\$"?/);
+});
+
+test('release.yml signs and checksums both wizard zips and publishes the proofs', () => {
+    const wf = fs.readFileSync(path.join(REPO_ROOT, '.github', 'workflows', 'release.yml'), 'utf8');
+    assert.match(wf, /for zip in aegis-installer-macos\.zip aegis-installer-windows\.zip; do/);
+    assert.match(wf, /cosign sign-blob --yes --bundle "dist\/\$zip\.cosign\.bundle" "dist\/\$zip"/);
+    assert.match(wf, /cosign verify-blob[\s\S]*?"dist\/\$zip"/, 'each zip signature is verified in CI');
+    for (const zip of ['aegis-installer-macos.zip', 'aegis-installer-windows.zip']) {
+        for (const ext of ['.sha256', '.cosign.bundle']) {
+            const asset = `dist/${zip}${ext}`;
+            const uploads = wf.split(asset).length - 1;
+            assert.ok(uploads >= 2, `${asset} uploaded by both release create and upload (found ${uploads})`);
+        }
+    }
+});

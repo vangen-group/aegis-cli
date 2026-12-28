@@ -93,6 +93,23 @@ jobs:
           set -eu
           node scripts/build-installer-bundles.mjs --out dist
 
+      # The wizard zips are what most users download and double-click: they
+      # get the same keyless signature and a checksum as the tarball.
+      - name: Sign and checksum the wizard zips
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          set -eu
+          for zip in aegis-installer-macos.zip aegis-installer-windows.zip; do
+            (cd dist && sha256sum "$zip" > "$zip.sha256")
+            cosign sign-blob --yes --bundle "dist/$zip.cosign.bundle" "dist/$zip"
+            cosign verify-blob \
+              --bundle "dist/$zip.cosign.bundle" \
+              --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+              --certificate-identity-regexp "^https://github.com/${GITHUB_REPOSITORY}/\.github/workflows/release\.yml@refs/(tags/${TAG//./\\.}|heads/master)$" \
+              "dist/$zip"
+          done
+
       - name: Create the GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -105,7 +122,11 @@ jobs:
               dist/aegis-cli.tar.gz.sha256 \
               dist/aegis-cli.tar.gz.cosign.bundle \
               dist/aegis-installer-macos.zip \
+              dist/aegis-installer-macos.zip.sha256 \
+              dist/aegis-installer-macos.zip.cosign.bundle \
               dist/aegis-installer-windows.zip \
+              dist/aegis-installer-windows.zip.sha256 \
+              dist/aegis-installer-windows.zip.cosign.bundle \
               --clobber
           else
             gh release create "$tag" \
@@ -113,7 +134,11 @@ jobs:
               dist/aegis-cli.tar.gz.sha256 \
               dist/aegis-cli.tar.gz.cosign.bundle \
               dist/aegis-installer-macos.zip \
+              dist/aegis-installer-macos.zip.sha256 \
+              dist/aegis-installer-macos.zip.cosign.bundle \
               dist/aegis-installer-windows.zip \
+              dist/aegis-installer-windows.zip.sha256 \
+              dist/aegis-installer-windows.zip.cosign.bundle \
               --title "aegis-cli ${tag}" \
               --generate-notes
           fi
