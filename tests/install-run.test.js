@@ -284,3 +284,36 @@ test('--uninstall removes exactly the recorded files, offline, and is idempotent
         assert.match(r.stderr, /nothing to uninstall/);
     } finally { sb.cleanup(); }
 });
+
+test('a symlink in the archive is refused and its target is not touched', () => {
+    const sb = sandbox();
+    try {
+        const victim = path.join(sb.dir, 'victim');
+        fs.writeFileSync(victim, 'data', { mode: 0o644 });
+        const src = path.join(sb.dir, 'symsrc');
+        fs.mkdirSync(src);
+        fs.symlinkSync(victim, path.join(src, 'aegis'));
+        spawnSync('tar', ['-czf', path.join(sb.dir, 'aegis-cli.tar.gz'), '-C', src, 'aegis']);
+        const r = install(sb);
+        assert.notEqual(r.status, 0);
+        assert.match(r.stderr, /not a regular file/);
+        assert.equal(fs.statSync(victim).mode & 0o777, 0o644, 'the link target keeps its mode');
+        assert.equal(fs.existsSync(sb.installed), false);
+    } finally { sb.cleanup(); }
+});
+
+test('a duplicate name in the archive is refused and the existing aegis survives', () => {
+    const sb = sandbox();
+    try {
+        const src = path.join(sb.dir, 'dupsrc');
+        fs.mkdirSync(src);
+        exe(path.join(src, 'aegis'), 'echo dup');
+        spawnSync('tar', ['-czf', path.join(sb.dir, 'aegis-cli.tar.gz'), '-C', src, 'aegis', 'aegis']);
+        fs.mkdirSync(sb.binDir, { recursive: true });
+        fs.writeFileSync(sb.installed, '#!/bin/sh\necho old-aegis\n', { mode: 0o755 });
+        const r = install(sb);
+        assert.notEqual(r.status, 0);
+        assert.match(r.stderr, /duplicate file name/);
+        assert.match(fs.readFileSync(sb.installed, 'utf8'), /old-aegis/);
+    } finally { sb.cleanup(); }
+});

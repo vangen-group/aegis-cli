@@ -99,7 +99,9 @@ curl -fsSL https://raw.githubusercontent.com/vangen-group/aegis-cli/master/insta
 
 Removes only the CLI files recorded by the last installation (listed in
 `~/.local/state/aegis-cli/installed-files`). Containers, images, volumes (your code), the secrets vault
-and `~/.aegis` are not touched; run `aegis down` first if you also want the stack stopped.
+and `~/.aegis` are not touched; run `aegis down` first if you also want the stack stopped. The list is
+written by `install.sh`; a file added later by `aegis update` is not in it, so re-run `install.sh`
+before uninstalling if you want those removed too.
 
 ## Repository layout
 

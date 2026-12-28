@@ -198,10 +198,22 @@ step_extract_install() {
             || die "unsafe file name in the release archive: '${name}' — nothing was installed"
     done <<< "$names"
     grep -qx "aegis" <<< "$names" || die "the release archive has no aegis launcher — nothing was installed"
+    [[ -z "$(sort <<< "$names" | uniq -d)" ]] \
+        || die "duplicate file name in the release archive — nothing was installed"
+    # Only regular files: a symlink or device member is refused by its type
+    # (the first character of `tar -tv`), before anything is extracted.
+    tar -tvzf "${WORK}/aegis-cli.tar.gz" | grep -qv '^-' \
+        && die "the release archive has a member that is not a regular file — nothing was installed"
 
     stage="$(mktemp -d "${install_dir}/.aegis-cli-stage.XXXXXX")" || die "could not create a staging directory in ${install_dir}"
     backup="$(mktemp -d "${install_dir}/.aegis-cli-backup.XXXXXX")" || { rm -rf "$stage"; die "could not create a backup directory in ${install_dir}"; }
     tar -xzf "${WORK}/aegis-cli.tar.gz" -C "$stage" || { rm -rf "$stage" "$backup"; die "could not extract the release archive"; }
+    while IFS= read -r name; do
+        [[ -f "${stage}/${name}" && ! -L "${stage}/${name}" ]] || {
+            rm -rf "$stage" "$backup"
+            die "${name} in the release archive is not a regular file — nothing was installed"
+        }
+    done <<< "$names"
     chmod +x "${stage}/aegis"
 
     local -a moved=()
@@ -218,10 +230,16 @@ step_extract_install() {
     done <<< "$names"
 
     if [[ -n "$failed" ]]; then
+        local lost=""
         for name in "${moved[@]}"; do
-            [[ -e "${stage}/${name}" ]] || rm -rf "${install_dir:?}/${name}"
-            [[ -e "${backup}/${name}" ]] && mv "${backup}/${name}" "${install_dir}/${name}"
+            [[ -e "${stage}/${name}" ]] || rm -f "${install_dir:?}/${name}" || true
+            if [[ -e "${backup}/${name}" ]]; then
+                mv "${backup}/${name}" "${install_dir}/${name}" || lost+=" ${name}"
+            fi
         done
+        if [[ -n "$lost" ]]; then
+            die "could not install ${failed} into ${install_dir}; could NOT restore:${lost} (copies kept in ${backup})"
+        fi
         rm -rf "$stage" "$backup"
         die "could not install ${failed} into ${install_dir}; the previous files restored"
     fi
