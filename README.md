@@ -67,7 +67,7 @@ shasum -a 256 -c aegis-installer-macos.zip.sha256
 # with cosign installed, also verify who signed it
 cosign verify-blob --bundle aegis-installer-macos.zip.cosign.bundle \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity-regexp '^https://github.com/vangen-group/aegis-cli/\.github/workflows/release\.yml@refs/' \
+  --certificate-identity-regexp '^https://github.com/vangen-group/aegis-cli/\.github/workflows/release\.yml@refs/tags/v' \
   aegis-installer-macos.zip
 ```
 

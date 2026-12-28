@@ -23,11 +23,12 @@ if [ -z "$NODE_BIN" ]; then
 fi
 # The wizard needs Node.js 18+. Ubuntu 22.04's apt ships Node 12, which fails
 # inside server.mjs with an unreadable error: refuse it here with a way out.
-node_major="$("$NODE_BIN" -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)"
+node_raw="$("$NODE_BIN" -p 'process.versions.node.split(".")[0]' 2>/dev/null || true)"
+node_major="$node_raw"
 case "$node_major" in ''|*[!0-9]*) node_major=0 ;; esac
 if [ "$node_major" -lt 18 ]; then
     {
-        echo "bootstrap: se necesita Node.js 18 o mas nuevo / Node.js 18 or newer is required (found: ${node_major})."
+        echo "bootstrap: se necesita Node.js 18 o mas nuevo / Node.js 18 or newer is required (found: ${node_raw:-unknown})."
         echo "  Instalalo desde NodeSource / install it from NodeSource:"
         echo "    curl -fsSL https://deb.nodesource.com/setup_22.x | sudo -E bash - && sudo apt install -y nodejs"
         echo "  (O apunta AEGIS_INSTALLER_NODE a un node 18+ / or point AEGIS_INSTALLER_NODE at a node 18+.)"
