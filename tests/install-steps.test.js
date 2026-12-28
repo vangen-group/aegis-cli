@@ -10,7 +10,7 @@ const path = require('node:path');
 const REPO_ROOT = path.resolve(__dirname, '..');
 
 test('install.sh defines the step protocol and runs the network-free steps under AEGIS_INSTALL_STEPS_ONLY=1', () => {
-    const r = spawnSync('bash', ['install.sh'], { cwd: REPO_ROOT, encoding: 'utf8', env: { ...process.env, AEGIS_INSTALL_STEPS_ONLY: '1', AEGIS_CLI_VERSION: 'test' } });
+    const r = spawnSync('bash', ['install.sh'], { cwd: REPO_ROOT, encoding: 'utf8', env: { ...process.env, AEGIS_INSTALL_STEPS_ONLY: '1', AEGIS_CLI_VERSION: 'v0.0.0' } });
     assert.equal(r.status, 0, `${r.stdout}\n${r.stderr}`);
     for (const line of [
         '[step] started resolve-platform',

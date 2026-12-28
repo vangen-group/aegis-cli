@@ -75,12 +75,14 @@ jobs:
             dist/aegis-cli.tar.gz
 
       - name: Verify the signature the way the installer will
+        env:
+          TAG: ${{ steps.version.outputs.tag }}
         run: |
           set -eu
           cosign verify-blob \
             --bundle dist/aegis-cli.tar.gz.cosign.bundle \
             --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-            --certificate-identity-regexp "^https://github.com/${GITHUB_REPOSITORY}/" \
+            --certificate-identity-regexp "^https://github.com/${GITHUB_REPOSITORY}/\.github/workflows/release\.yml@refs/(tags/${TAG//./\\.}|heads/master)$" \
             dist/aegis-cli.tar.gz
 
       # T5: build the double-click wizard bundles and publish them as

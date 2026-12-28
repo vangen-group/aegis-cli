@@ -31,7 +31,10 @@ live in `odd/tasks/install-wizard.md`.
      install.sh's `[step] started/finished` markers (T10 protocol); a journal
      (`~/.local/state/aegis-cli/install-state`) lets a re-run resume where a
      stuck run stopped (S7), and the journal resets when the target tag
-     changes.
+     changes. Downloads are cached per tag under
+     `~/.cache/aegis-cli/install/<tag>` (removed after a successful install);
+     the signature check and the install itself run on every run, so a re-run
+     also repairs a damaged install.
    - **Done** — the next journey: `aegis license activate <license-id>`.
 
 ## Language

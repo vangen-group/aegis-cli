@@ -10,7 +10,7 @@
 #   curl -fsSL https://raw.githubusercontent.com/vangen-group/aegis-cli/master/install.sh | bash
 #
 # Env vars:
-#   AEGIS_CLI_VERSION       Pin to an exact tag (e.g. v0.2.5). Default: latest.
+#   AEGIS_CLI_VERSION       Pin to an exact tag (vX.Y.Z). Default: latest.
 #   AEGIS_CLI_INSTALL_DIR   Where to extract. Default: $HOME/bin.
 #
 # cosign is pinned to v3.1.3 on purpose — the SAME version bin/aegis itself
@@ -25,6 +25,32 @@ COSIGN_VERSION="v3.1.3"
 
 log() { printf 'aegis-cli install: %s\n' "$*" >&2; }
 die() { printf 'aegis-cli install: ERROR: %s\n' "$*" >&2; exit 1; }
+
+# Every download: HTTPS only, bounded connect time, retried on transient errors.
+CURL_OPTS=(--proto =https --retry 3 --retry-delay 2 --connect-timeout 15 -fsSL)
+
+# sha256_ok <expected-hex> <file>: sha256sum on Linux and Git Bash, shasum on
+# macOS (which ships no sha256sum).
+sha256_ok() {
+    local actual
+    if command -v sha256sum >/dev/null 2>&1; then
+        actual="$(sha256sum "$2" | cut -d' ' -f1)"
+    elif command -v shasum >/dev/null 2>&1; then
+        actual="$(shasum -a 256 "$2" | cut -d' ' -f1)"
+    else
+        return 1
+    fi
+    [[ "$actual" == "$1" ]]
+}
+
+check_prereqs() {
+    local c
+    for c in curl tar gzip uname mkdir; do
+        command -v "$c" >/dev/null 2>&1 || die "missing required command: $c (install it and re-run)"
+    done
+    command -v sha256sum >/dev/null 2>&1 || command -v shasum >/dev/null 2>&1 \
+        || die "missing required command: sha256sum or shasum (install coreutils and re-run)"
+}
 
 # T10: install.sh stays self-contained (it is also consumed via curl | bash),
 # but the monolith is now six named steps that each log an explicit marker.
@@ -75,9 +101,6 @@ step_acquire_cosign() {
         *) die "no pinned cosign checksum for ${cosign_os}-${cosign_arch}" ;;
     esac
 
-    WORK="$(mktemp -d)" || die "mktemp failed"
-    trap 'rm -rf "${WORK}"' EXIT
-
     # --- 2. Get (or verify) a local cosign. Reuse one already on PATH only if
     #        its version matches exactly — never trust an unpinned cosign to
     #        verify the very first thing this machine installs. -----------------
@@ -86,12 +109,18 @@ step_acquire_cosign() {
         cosign_bin="$(command -v cosign)"
         log "using cosign ${COSIGN_VERSION} already on PATH"
     else
-        log "downloading cosign ${COSIGN_VERSION} (${cosign_os}-${cosign_arch}, checksum-verified)"
-        curl -fsSL --output "${WORK}/cosign${cosign_ext}" \
-            "https://github.com/sigstore/cosign/releases/download/${COSIGN_VERSION}/cosign-${cosign_os}-${cosign_arch}${cosign_ext}" \
-            || die "could not download cosign"
-        echo "${cosign_sha256}  ${WORK}/cosign${cosign_ext}" | sha256sum --check --strict --status \
-            || die "cosign checksum did not match the pinned value — refusing to continue"
+        # A cosign cached by an interrupted run is reused only if it still
+        # matches the pinned checksum.
+        if [[ -f "${WORK}/cosign${cosign_ext}" ]] && sha256_ok "${cosign_sha256}" "${WORK}/cosign${cosign_ext}"; then
+            log "using the cached cosign ${COSIGN_VERSION}"
+        else
+            log "downloading cosign ${COSIGN_VERSION} (${cosign_os}-${cosign_arch}, checksum-verified)"
+            curl "${CURL_OPTS[@]}" --output "${WORK}/cosign${cosign_ext}" \
+                "https://github.com/sigstore/cosign/releases/download/${COSIGN_VERSION}/cosign-${cosign_os}-${cosign_arch}${cosign_ext}" \
+                || die "could not download cosign (check your network or proxy)"
+            sha256_ok "${cosign_sha256}" "${WORK}/cosign${cosign_ext}" \
+                || die "cosign checksum did not match the pinned value — refusing to continue"
+        fi
         chmod +x "${WORK}/cosign${cosign_ext}"
         cosign_bin="${WORK}/cosign${cosign_ext}"
     fi
@@ -103,10 +132,15 @@ step_resolve_release() {
     # --- 3. Resolve the release tag. ---------------------------------------------
     tag="${AEGIS_CLI_VERSION:-}"
     if [[ -z "$tag" ]]; then
-        tag="$(curl -fsSL "https://api.github.com/repos/${REPO}/releases/latest" \
-            | sed -n 's/.*"tag_name"[[:space:]]*:[[:space:]]*"\([^"]*\)".*/\1/p')"
-        [[ -n "$tag" ]] || die "could not resolve the latest release tag"
+        # The releases/latest page redirects to .../releases/tag/<tag>: no API
+        # rate limit and no JSON parsing.
+        local effective
+        effective="$(curl "${CURL_OPTS[@]}" -o /dev/null -w '%{url_effective}' "https://github.com/${REPO}/releases/latest")" \
+            || die "could not reach github.com to resolve the latest release (check your network or proxy)"
+        tag="${effective##*/}"
     fi
+    [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] \
+        || die "invalid AEGIS_CLI_VERSION or release tag: '${tag}' (expected vX.Y.Z)"
     log "installing ${tag}"
     log "[step] finished resolve-release"
 }
@@ -115,9 +149,9 @@ step_download() {
     log "[step] started download"
     # --- 4. Download the tarball + its cosign bundle. ---------------------------
     base_url="https://github.com/${REPO}/releases/download/${tag}"
-    curl -fsSL --output "${WORK}/aegis-cli.tar.gz" "${base_url}/aegis-cli.tar.gz" \
+    curl "${CURL_OPTS[@]}" --output "${WORK}/aegis-cli.tar.gz" "${base_url}/aegis-cli.tar.gz" \
         || die "could not download aegis-cli.tar.gz for ${tag}"
-    curl -fsSL --output "${WORK}/aegis-cli.tar.gz.cosign.bundle" "${base_url}/aegis-cli.tar.gz.cosign.bundle" \
+    curl "${CURL_OPTS[@]}" --output "${WORK}/aegis-cli.tar.gz.cosign.bundle" "${base_url}/aegis-cli.tar.gz.cosign.bundle" \
         || die "could not download the signature bundle for ${tag}"
     log "[step] finished download"
 }
@@ -129,10 +163,10 @@ step_verify() {
     "${cosign_bin}" verify-blob \
         --bundle "${WORK}/aegis-cli.tar.gz.cosign.bundle" \
         --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-        --certificate-identity-regexp "^https://github.com/${REPO}/" \
+        --certificate-identity-regexp "^https://github.com/${REPO}/\.github/workflows/release\.yml@refs/(tags/${tag//./\\.}|heads/master)$" \
         "${WORK}/aegis-cli.tar.gz" \
-        || die "signature verification FAILED — this ${tag} tarball was not signed by a run of github.com/${REPO}. Nothing was installed."
-    log "signature verified — signed by a run of github.com/${REPO}"
+        || die "signature verification FAILED — this ${tag} tarball was not signed by the release workflow of github.com/${REPO}. Nothing was installed."
+    log "signature verified — signed by the release workflow of github.com/${REPO}"
     log "[step] finished verify"
 }
 
@@ -155,7 +189,9 @@ step_extract_install() {
 
 # S7 (resume): each finished step is recorded in a journal so a re-run
 # continues where a stuck run stopped. The journal is invalid when the tag
-# changes (each step is only idempotent for the SAME release).
+# changes (each step is only idempotent for the SAME release). Downloads live
+# in a per-tag cache, so a skipped download still has its files; verify and
+# extract-install never skip: every run checks the signature and (re)installs.
 JOURNAL="${AEGIS_CLI_JOURNAL:-${XDG_STATE_HOME:-$HOME/.local/state}/aegis-cli/install-state}"
 journal_tag() { [[ -f "${JOURNAL}.tag" ]] && cat "${JOURNAL}.tag" || true; }
 journal_done() { grep -qx "done $1" "${JOURNAL}" 2>/dev/null; }
@@ -164,10 +200,16 @@ journal_mark() {
     touch "$JOURNAL"
     grep -qx "done $1" "$JOURNAL" || echo "done $1" >> "$JOURNAL"
 }
+step_still_valid() {
+    case "$1" in
+        download) [[ -s "${WORK}/aegis-cli.tar.gz" && -s "${WORK}/aegis-cli.tar.gz.cosign.bundle" ]] ;;
+        *) return 1 ;;
+    esac
+}
 run_step() {
     local id="$1" fn
     fn="step_${id//-/_}"
-    if journal_done "$id"; then
+    if journal_done "$id" && step_still_valid "$id"; then
         log "[step] skipped ${id} (already finished — resuming)"
         return 0
     fi
@@ -179,8 +221,11 @@ main() {
     # resolve-platform and resolve-release are quick and deterministic: they
     # always run, and their result decides whether the journal is still valid
     # (a tag change resets it — steps are only idempotent for the SAME release).
+    check_prereqs
     step_resolve_platform
     step_resolve_release
+    WORK="${XDG_CACHE_HOME:-$HOME/.cache}/aegis-cli/install/${tag}"
+    mkdir -p "$WORK" || die "could not create ${WORK}"
     if [[ "$(journal_tag)" != "$tag" ]]; then
         log "install journal: target ${tag} — starting fresh"
         mkdir -p "$(dirname "$JOURNAL")"
@@ -191,12 +236,14 @@ main() {
     run_step download
     run_step verify
     run_step extract-install
+    # Finished: drop the cached downloads; the journal stays for the wizard.
+    rm -rf "$WORK"
 }
 
 if [[ "${AEGIS_INSTALL_STEPS_ONLY:-}" == "1" ]]; then
     # Test hook: run only the network-free steps and exit. Pin the tag so
     # resolve-release cannot hit the network.
-    export AEGIS_CLI_VERSION="${AEGIS_CLI_VERSION:-test}"
+    export AEGIS_CLI_VERSION="${AEGIS_CLI_VERSION:-v0.0.0}"
     step_resolve_platform
     step_resolve_release
     exit 0
