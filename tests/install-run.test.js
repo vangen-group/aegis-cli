@@ -65,7 +65,7 @@ case "$url" in
 esac`);
     exe(path.join(bin, 'cosign'), `
 case "$1" in
-  version) echo "GitVersion: 3.1.3" ;;
+  version) echo "GitVersion: 3.1.7" ;;
   verify-blob) echo "$*" >> "${cosignLog}"; [ -z "$FAKE_COSIGN_FAIL" ] ;;
 esac`);
     const env = {
