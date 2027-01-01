@@ -324,6 +324,109 @@ else
 fi
 DEV_CONTAINER="aegis-workstation-dev"
 PROXY_CONTAINER="aegis-workstation-egress-proxy"
+DEVPORTS_CONTAINER="aegis-workstation-devports"
+DBPORTS_CONTAINER="aegis-workstation-dbports"
+# The compose project the stack runs under (the `name:` key of the installed
+# compose; aegis-workstation when the file does not say).
+_stack_project_name() {
+    # Same precedence as compose: COMPOSE_PROJECT_NAME (shell, then the
+    # compose .env next to the file) wins over the file's `name:`.
+    if [[ -n "${COMPOSE_PROJECT_NAME:-}" ]]; then printf '%s' "$COMPOSE_PROJECT_NAME"; return; fi
+    local envf n=""
+    envf="$(dirname "$COMPOSE_FILE")/.env"
+    [[ -f "$envf" ]] && n="$(sed -n 's/^[[:space:]]*COMPOSE_PROJECT_NAME=//p' "$envf" | tail -n1 | tr -d '\r"'"'"'[:space:]')"
+    if [[ -n "$n" ]]; then printf '%s' "$n"; return; fi
+    [[ -f "$COMPOSE_FILE" ]] && n="$(awk '/^name:[[:space:]]*/ { sub(/^name:[[:space:]]*/, ""); gsub(/["'"'"'[:space:]]/, ""); print; exit }' "$COMPOSE_FILE")"
+    printf '%s' "${n:-aegis-workstation}"
+}
+# update-robustness S1: compose removes orphans CONCURRENTLY with creating the
+# services, so `--remove-orphans` alone races on a fixed container_name
+# ("Conflict. The container name \"/aegis-workstation-dbports\" is already in
+# use", seen on a client 0.55 -> 0.56). Before a workstation `compose up`,
+# remove (containers only — never volumes, never `down`) a container holding
+# one of the stack's fixed names whose compose project is not this stack's or
+# whose service is not one the installed compose declares. Containers already
+# belonging to a current service are left to compose.
+_remove_stale_stack_containers() {
+    command -v docker >/dev/null 2>&1 || return 0
+    [[ -f "$COMPOSE_FILE" ]] || return 0
+    local project name labels proj svc
+    project="$(_stack_project_name)"
+    for name in "$DEV_CONTAINER" "$DEVPORTS_CONTAINER" "$DBPORTS_CONTAINER" "$PROXY_CONTAINER"; do
+        labels="$(docker inspect --type container --format '{{index .Config.Labels "com.docker.compose.project"}}|{{index .Config.Labels "com.docker.compose.service"}}' "$name" 2>/dev/null)" || continue
+        labels="$(printf '%s' "$labels" | head -n1 | tr -d '\r')"
+        [[ "$labels" == *"|"* ]] || continue
+        proj="${labels%%|*}"
+        svc="${labels#*|}"
+        if [[ "$proj" == "$project" && -n "$svc" ]] && _compose_has_service "$COMPOSE_FILE" "$svc"; then
+            continue
+        fi
+        log "removing stale container ${name} (project '${proj:-none}', service '${svc:-none}' is not in the installed compose); volumes are kept."
+        docker rm -f "$name" >/dev/null 2>&1 || err "WARNING: could not remove ${name}; compose may report a name conflict."
+    done
+    return 0
+}
+
+# update-robustness S3: node from nvm/fnm is not on PATH in a non-interactive
+# shell. Once per process, when node is missing, take it from the standard
+# install locations (nvm: highest version) and prepend it to PATH.
+_NODE_SEARCHED_LOCATIONS="~/.nvm/versions/node/*/bin, ~/.local/share/fnm/node-versions/*/installation/bin, ~/.fnm/node-versions/*/installation/bin"
+_AEGIS_NODE_RESOLVED=""
+_resolve_node() {
+    [[ -z "$_AEGIS_NODE_RESOLVED" ]] || return 0
+    _AEGIS_NODE_RESOLVED=1
+    command -v node >/dev/null 2>&1 && return 0
+    [[ -n "${HOME:-}" ]] || return 0
+    local d found="" nvm_dirs
+    nvm_dirs="$(for d in "$HOME"/.nvm/versions/node/*/bin; do if [[ -x "$d/node" ]]; then printf '%s\n' "$d"; fi; done | sort -V | tail -n1)"
+    if [[ -n "$nvm_dirs" ]]; then
+        found="$nvm_dirs"
+    else
+        # Highest version by version order (sort -V), not by glob order: v9 < v18.
+        found="$(for d in "$HOME"/.local/share/fnm/node-versions/*/installation/bin "$HOME"/.fnm/node-versions/*/installation/bin; do
+            if [[ -x "$d/node" ]]; then printf '%s\n' "$d"; fi
+        done | sort -V | tail -n1)"
+    fi
+    [[ -n "$found" ]] || return 0
+    export PATH="${found}:${PATH}"
+}
+_node_not_found_hint() {
+    printf 'not found in PATH (also searched %s).' "$_NODE_SEARCHED_LOCATIONS"
+}
+
+# update-robustness S2: another `aegis` on PATH (an old Git Bash install under
+# /mnt/c on WSL) can run instead of this one in a non-interactive shell. Warn,
+# listing each with its version; never delete or edit anything.
+_warn_other_aegis_on_path() {
+    [[ -z "${AEGIS_SKIP_OTHER_AEGIS_CHECK:-}" ]] || return 0
+    local self dir cand real ver seen="" found=0 lines=""
+    self="$(readlink -f "${BASH_SOURCE[0]}" 2>/dev/null || printf '%s' "${BASH_SOURCE[0]}")"
+    local IFS=':'
+    for dir in $PATH; do
+        [[ -n "$dir" ]] || continue
+        cand="${dir%/}/aegis"
+        [[ -f "$cand" && -x "$cand" ]] || continue
+        real="$(readlink -f "$cand" 2>/dev/null || printf '%s' "$cand")"
+        [[ "$real" != "$self" ]] || continue
+        case "$seen" in *"|${real}|"*) continue ;; esac
+        seen="${seen}|${real}|"
+        ver=""
+        if command -v timeout >/dev/null 2>&1; then
+            ver="$(AEGIS_SKIP_OTHER_AEGIS_CHECK=1 timeout 3 "$cand" version </dev/null 2>/dev/null | awk '/CLI/ { print $NF; exit }')" || true
+        fi
+        lines="${lines}  ${cand} (CLI ${ver:-version unknown})"$'\n'
+        found=1
+    done
+    unset IFS
+    [[ "$found" == "1" ]] || return 0
+    err "WARNING: another 'aegis' is on PATH besides this one ($self):"
+    printf '%s' "$lines" >&2
+    err "a shell that finds it first runs that copy instead. Retire it: move it aside (for example: mv <path> <path>.old)."
+    if grep -qi microsoft /proc/version 2>/dev/null; then
+        err "on WSL a copy under /mnt/c is the Windows install: move it aside together with aegis.cmd and aegis.ps1 next to it."
+    fi
+    return 0
+}
 # T8 (D2): the container the session-injection helpers talk to. The workstation
 # leaves it at DEV_CONTAINER; `aegis sandbox` points it at the per-repo sandbox
 # container so the SAME vault -> session-tmpfs -> wrapper flow serves both,
@@ -1863,7 +1966,11 @@ docker_exec_path() {
 # recursive chown of the home), from a one-shot root container on the same
 # volumes: the dev container itself drops every capability.
 prepare_home_dirs() {
-    if ! docker_exec_path "$DEV_CONTAINER" sh -c 'test -w /home/dev && test -w /home/dev/.cache' 2>/dev/null; then
+    # Every directory the repair below knows, not only the home and ~/.cache:
+    # Docker creates the PARENTS of nested cache mounts (/home/dev/go,
+    # /home/dev/go/pkg, /home/dev/.nuget) as root, and checking only the home
+    # left them root-owned forever (go and nuget could not write there).
+    if ! docker_exec_path "$DEV_CONTAINER" sh -c 'for d in /home/dev /home/dev/.cache /home/dev/.cache/pnpm /home/dev/.cache/ccache /home/dev/.cache/uv /home/dev/go /home/dev/go/pkg /home/dev/go/pkg/mod /home/dev/.nuget /home/dev/.nuget/packages /home/dev/.m2; do [ ! -d "$d" ] || test -w "$d" || exit 1; done' 2>/dev/null; then
         log "the home has root-owned mount-points (Docker created them) -- handing them to dev."
         local image
         image="$(docker inspect -f '{{.Config.Image}}' "$DEV_CONTAINER" 2>/dev/null)" || image=""
@@ -1903,7 +2010,7 @@ _to_native_path() {
 
 require_license_helper() {
     if ! command -v node >/dev/null 2>&1; then
-        err "node is required for 'aegis license' (Ed25519 verification) but was not found in PATH."
+        err "node is required for 'aegis license' (Ed25519 verification) but was $(_node_not_found_hint)"
         exit 1
     fi
     if [[ ! -f "$LICENSE_JS" ]]; then
@@ -1914,7 +2021,7 @@ require_license_helper() {
 
 require_activate_helper() {
     if ! command -v node >/dev/null 2>&1; then
-        err "node is required for 'aegis license activate' (HTTPS + hashing) but was not found in PATH."
+        err "node is required for 'aegis license activate' (HTTPS + hashing) but was $(_node_not_found_hint)"
         exit 1
     fi
     if [[ ! -f "$ACTIVATE_JS" ]]; then
@@ -1925,7 +2032,7 @@ require_activate_helper() {
 
 require_license_api_helper() {
     if ! command -v node >/dev/null 2>&1; then
-        err "node is required for 'aegis license renew|heartbeat|retire' (HTTPS) but was not found in PATH."
+        err "node is required for 'aegis license renew|heartbeat|retire' (HTTPS) but was $(_node_not_found_hint)"
         exit 1
     fi
     if [[ ! -f "$LICENSE_API_JS" ]]; then
@@ -2437,6 +2544,7 @@ cmd_up() {
     # compose file no longer declares (dev/devports/dbports/egress-proxy after
     # the rename) are removed instead of colliding on container_name.
     # Containers only — volumes are never touched.
+    _remove_stale_stack_containers
     compose_wait_up compose "$up_log" --no-build --remove-orphans || up_rc=$?
     pg_watch_stop
     if [[ "$up_rc" -ne 0 ]]; then
@@ -3252,6 +3360,7 @@ _allow_apply_extra_hosts() {
     log "recreando dev y dbports para aplicar la lista de bases de datos — esto corta tu sesión activa (reabrila al terminar; tus archivos no se pierden, es el mismo volumen)."
     local recreate_rc=0
     pg_watch_start services _pg_compose_counts "$DEV_SERVICE" "$DBPORTS_SERVICE"
+    _remove_stale_stack_containers
     compose_wait_up compose "${BUILD_LOG_DIR%/}/dbports-$(date -u +%Y%m%dT%H%M%SZ).log" --no-build --remove-orphans "$DEV_SERVICE" "$DBPORTS_SERVICE" || recreate_rc=$?
     pg_watch_stop
     if [[ "$recreate_rc" -eq 0 ]]; then
@@ -8158,6 +8267,7 @@ env_rebuild_and_apply() {
     local stack_log="${logdir}/stack-$(date -u +%Y%m%dT%H%M%SZ).log"
     local stack_rc=0
     pg_watch_start services _pg_compose_counts "$DEV_SERVICE"
+    _remove_stale_stack_containers
     compose_wait_up compose "$stack_log" --no-build --remove-orphans "$DEV_SERVICE" || stack_rc=$?
     pg_watch_stop
     if [[ "$stack_rc" -ne 0 ]]; then
@@ -8728,6 +8838,7 @@ cmd_remove_tool() {
 # makes sense once the license allows it to exist.
 cmd_version() {
     local here
+    _warn_other_aegis_on_path
     here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
     # launcher-ts-migration T3: the logic lives in src/interfaces/cli/commands/version.ts
     # (license state via aegis-license.js, exactly as the gate reads it).
@@ -9391,6 +9502,7 @@ cmd_update_client() {
 
     printf '\n'
     log "Starting aegis update..."
+    _warn_other_aegis_on_path
     _update_log "INFO" "aegis update started at $(date)"
 
     local env_file="${AEGIS_WORKSTATION_DIR%/}/.devcontainer/.env" state bin_dir resumed=0
@@ -9648,7 +9760,7 @@ _client_unlicensed() {
     # reported as "has no license". Same cause, and the true diagnostic, as
     # `aegis license` already gives.
     if [[ "$(_client_license_state)" = "no-node" ]]; then
-        err "'aegis ${cmd}' cannot check the license: node is required for 'aegis license' (Ed25519 verification) but was not found in PATH."
+        err "'aegis ${cmd}' cannot check the license: node is required for 'aegis license' (Ed25519 verification) but was $(_node_not_found_hint)"
         err "the license file is where it belongs (${AEGIS_LICENSE_FILE}) — this is a PATH problem, not a licensing one."
         err "node managers (nvm, fnm) do not load in a non-interactive shell: put a system node on PATH first."
         exit 2
@@ -9985,6 +10097,7 @@ _telemetry_on_exit() {
 # they are rewritten here, before the license gate, telemetry and dispatch,
 # and the rewrite says the new name. NUL-separated so any argument survives;
 # a while-read loop, not mapfile -d, for bash 3.2 (macOS).
+_resolve_node
 if [[ $# -gt 0 ]] && command -v node >/dev/null 2>&1 && [[ -f "$CORE_JS" ]]; then
     _aegis_argv=()
     while IFS= read -r -d '' _aegis_arg; do _aegis_argv+=("$_aegis_arg"); done \
